@@ -98,6 +98,10 @@ pub(crate) struct Settings {
     pub touch_strip_switch_button: Option<u8>,
     pub touch_strip_alternate: StripAssignment,
     pub poly_aftertouch: bool,
+    /// Keep button LEDs dimly lit at rest; pressed buttons then light fully.
+    pub button_idle_light: bool,
+    /// 1 = low, 2 = medium.
+    pub button_idle_brightness: u8,
 }
 
 impl Default for Settings {
@@ -128,6 +132,8 @@ impl Default for Settings {
             touch_strip_switch_button: None,
             touch_strip_alternate: StripAssignment::default(),
             poly_aftertouch: false,
+            button_idle_light: false,
+            button_idle_brightness: 1,
         }
     }
 }
@@ -185,6 +191,9 @@ impl Settings {
             if values.iter().any(|value| *value > max) {
                 return Err(format!("{name} values must be between 0 and {max}"));
             }
+        }
+        if !(1..=2).contains(&self.button_idle_brightness) {
+            return Err("button_idle_brightness must be 1 (low) or 2 (medium)".into());
         }
         if !(1..=16).contains(&self.midi_channel) {
             return Err("midi_channel must be between 1 and 16".into());
@@ -318,6 +327,34 @@ mod tests {
                 "accepted {source}"
             );
         }
+    }
+
+    #[test]
+    fn button_idle_light_defaults_off_and_rejects_invalid_values() {
+        let legacy: Settings = serde_json::from_str(r#"{"encoder_cc":71}"#).unwrap();
+        assert!(!legacy.button_idle_light);
+        assert_eq!(legacy.button_idle_brightness, 1);
+        let settings: Settings =
+            serde_json::from_str(r#"{"button_idle_light":true,"button_idle_brightness":2}"#)
+                .unwrap();
+        settings.validate().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Settings>(&serde_json::to_string(&settings).unwrap()).unwrap(),
+            settings
+        );
+        for source in [
+            r#"{"button_idle_brightness":0}"#,
+            r#"{"button_idle_brightness":3}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<Settings>(source)
+                    .unwrap()
+                    .validate()
+                    .is_err(),
+                "accepted {source}"
+            );
+        }
+        assert!(serde_json::from_str::<Settings>(r#"{"button_idle_light":"true"}"#).is_err());
     }
 
     #[test]

@@ -13,3 +13,7 @@ touch_strip_cc = 9
 # touch_strip_switch_button = 3
 # encoder_alternate = { cc = 74, mode = "absolute", initial = 64 }
 # touch_strip_alternate = { cc = 1, mode = "cc" }
+
+# Optional: dim button light at rest (1 = low, 2 = medium); pressed buttons light fully.
+# button_idle_light = true
+# button_idle_brightness = 1

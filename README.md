@@ -27,7 +27,7 @@ On macOS, the driver waits for USB events and commands without periodic device p
 ## Controls
 
 - **Pads:** velocity-sensitive notes, optional aftertouch, eight color palettes, and adjustable LED brightness. ⌘-click or ⇧-click to color or transpose several pads together.
-- **Buttons:** individual CC assignments with press/release feedback.
+- **Buttons:** individual CC assignments with press/release feedback. Optional **Button light at rest** (Setup) keeps button LEDs dimly lit and lights them fully when pressed; switch buttons stay dark on A and light on B.
 - **Knob:** relative or absolute CC, direction, step size, range, and separate press/touch mappings.
 - **Touch strip:** CC or 14-bit pitch bend.
 - **Button switching:** two assignments each for the knob and touch strip, toggled by a hardware button, including while the app runs in the background.

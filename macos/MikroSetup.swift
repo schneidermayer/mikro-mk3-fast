@@ -56,6 +56,13 @@ struct MikroSetupPage: View {
                             Text("Pad brightness · on press")
                             Picker("On press brightness", selection: $model.settings.pad_active_brightness) { Text("Off").tag(0); Text("Low").tag(1); Text("Medium").tag(2); Text("High").tag(3) }.pickerStyle(.segmented).labelsHidden()
                         }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Toggle("Button light at rest", isOn: $model.settings.button_idle_light).toggleStyle(.switch).controlSize(.small)
+                            Picker("Button light brightness", selection: $model.settings.button_idle_brightness) { Text("Low").tag(1); Text("Medium").tag(2) }
+                                .pickerStyle(.segmented).labelsHidden().disabled(!model.settings.button_idle_light)
+                            Text("Buttons glow dimly and light fully when pressed. Switch buttons stay dark on A and light on B.")
+                                .font(.system(size: 10)).foregroundStyle(Studio.muted).fixedSize(horizontal: false, vertical: true)
+                        }
                         Toggle("Pad glow in this app", isOn: $model.glowEnabled).toggleStyle(.switch).controlSize(.small)
                         Toggle("Polyphonic aftertouch", isOn: $model.settings.poly_aftertouch).toggleStyle(.switch).controlSize(.small)
                         Button { model.panic() } label: {
@@ -76,7 +83,7 @@ struct MikroSetupPage: View {
                     Image(systemName: "arrow.counterclockwise").font(.system(size: 19)).foregroundStyle(Studio.accent)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Reset MIDI assignments").font(.system(size: 13, weight: .semibold))
-                        Text("Restore default mappings. Keep colors and brightness.")
+                        Text("Restore default mappings. Keep colors, brightness, and button light.")
                             .font(.system(size: 11)).foregroundStyle(Studio.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()

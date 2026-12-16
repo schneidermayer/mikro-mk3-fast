@@ -528,7 +528,8 @@ impl Engine {
             if let Some(button) = num::FromPrimitive::from_usize(index) {
                 let button: Buttons = button;
                 if lights.button_has_light(button) {
-                    let illuminated = if self.settings.is_switch_button(index) {
+                    let switch_button = self.settings.is_switch_button(index);
+                    let illuminated = if switch_button {
                         (self.settings.encoder_switch_button == Some(index as u8)
                             && self.encoder_alternate)
                             || (self.settings.touch_strip_switch_button == Some(index as u8)
@@ -536,12 +537,19 @@ impl Engine {
                     } else {
                         *pressed
                     };
+                    // With the idle light on, pressed and B-selected buttons go to
+                    // full brightness so they stand out from dimly lit neighbors.
+                    // Switch buttons stay dark on A: lit always means B.
+                    let idle_light = self.settings.button_idle_light;
                     lights.set_button(
                         button,
-                        if illuminated {
-                            Brightness::Normal
-                        } else {
-                            Brightness::Off
+                        match (illuminated, idle_light) {
+                            (true, false) => Brightness::Normal,
+                            (true, true) => Brightness::Bright,
+                            (false, true) if !switch_button => {
+                                brightness_level(self.settings.button_idle_brightness)
+                            }
+                            (false, _) => Brightness::Off,
                         },
                     );
                 }
@@ -1394,6 +1402,68 @@ mod tests {
         engine.paint(&mut lights);
         assert_eq!(lights.get_pad(0), (PadColors::Red, Brightness::Bright));
         assert_eq!(lights.get_pad(1), (PadColors::Blue, Brightness::Dim));
+    }
+
+    #[test]
+    fn button_idle_light_is_off_by_default_and_dims_unpressed_buttons() {
+        let mut engine = Engine::new(Settings::default());
+        let mut lights = Lights::new();
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Off);
+        engine.process(controls(&[22], 0, 0));
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Normal);
+
+        let mut settings = engine.settings.clone();
+        settings.button_idle_light = true;
+        engine.configure(settings);
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Bright);
+        assert_eq!(lights.get_button(Buttons::Stop), Brightness::Dim);
+        // Idle light never touches pad LEDs, which share the status report.
+        assert_eq!(lights.get_pad(0), (PadColors::Blue, Brightness::Dim));
+        engine.process(controls(&[], 0, 0));
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Dim);
+
+        let mut settings = engine.settings.clone();
+        settings.button_idle_brightness = 2;
+        engine.configure(settings);
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Normal);
+        // Lights never produce MIDI.
+        let mut settings = engine.settings.clone();
+        settings.button_idle_light = false;
+        assert!(engine.configure(settings).midi.is_empty());
+    }
+
+    #[test]
+    fn switch_buttons_stay_distinct_from_the_idle_light() {
+        let mut engine = Engine::new(Settings {
+            button_idle_light: true,
+            button_idle_brightness: 2,
+            encoder_switch_button: Some(3),
+            touch_strip_switch_button: Some(11),
+            ..Settings::default()
+        });
+        let mut lights = Lights::new();
+        engine.paint(&mut lights);
+        // Assignment A: switch buttons are dark while their neighbors glow.
+        assert_eq!(lights.get_button(Buttons::Volume), Brightness::Off);
+        assert_eq!(lights.get_button(Buttons::Mod), Brightness::Off);
+        assert_eq!(lights.get_button(Buttons::Browse), Brightness::Normal);
+        engine.process(controls(&[], 0, 0));
+        engine.process(controls(&[3], 0, 0));
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Volume), Brightness::Bright);
+        engine.process(controls(&[], 0, 0));
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Volume), Brightness::Bright);
+        assert_eq!(lights.get_button(Buttons::Mod), Brightness::Off);
+        engine.process(controls(&[3], 0, 0));
+        engine.process(controls(&[], 0, 0));
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Volume), Brightness::Off);
     }
 
     #[test]

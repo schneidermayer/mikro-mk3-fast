@@ -47,6 +47,16 @@ import AppKit
         }
         _ = try decode(#"{"encoder_switch_button":0,"touch_strip_switch_button":39}"#)
 
+        // Presets saved before the button light existed keep buttons unlit.
+        precondition(!legacy.button_idle_light && legacy.button_idle_brightness == 1)
+        let lit = try decode(#"{"button_idle_light":true,"button_idle_brightness":2}"#)
+        precondition(lit.button_idle_light && lit.button_idle_brightness == 2)
+        for json in [#"{"button_idle_brightness":0}"#, #"{"button_idle_brightness":3}"#, #"{"button_idle_light":"yes"}"#] {
+            var rejected = false
+            do { _ = try decode(json) } catch { rejected = true }
+            precondition(rejected, "Accepted invalid button light: \(json)")
+        }
+
         var settings = MikroSettings()
         let originalAlternate = settings.encoderAssignment(alternate: true)
         var primary = settings.encoderAssignment(alternate: false)
@@ -158,8 +168,12 @@ import AppKit
 
         model.settings.pad_colors = [Int](repeating: 8, count: 16)
         model.settings.pad_idle_brightness = 2
+        model.settings.button_idle_light = true
+        model.settings.button_idle_brightness = 2
         let beforeReset = model.settings
         model.resetAssignments()
+        precondition(model.settings.button_idle_light && model.settings.button_idle_brightness == 2,
+                     "Reset keeps the button light, like pad colors and brightness")
         precondition(model.settings.encoder_switch_button == nil && model.settings.touch_strip_switch_button == nil)
         precondition(model.settings.encoder_alternate == MikroSettings().encoder_alternate)
         precondition(model.settings.touch_strip_alternate == MikroSettings().touch_strip_alternate)
@@ -167,6 +181,6 @@ import AppKit
         model.undoAssignmentReset()
         precondition(model.settings == beforeReset, "Undo must restore switch buttons and both assignments")
 
-        print("Assignment checks passed: legacy presets, validation, independent mappings, preset round trips, live switching, background snapshots, activity, panic, reset/undo.")
+        print("Assignment checks passed: legacy presets, validation, independent mappings, preset round trips, live switching, background snapshots, activity, panic, reset/undo, button light.")
     }
 }

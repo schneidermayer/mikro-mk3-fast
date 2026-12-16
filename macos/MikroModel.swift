@@ -90,6 +90,8 @@ struct MikroSettings: Codable, Equatable {
     var touch_strip_switch_button: Int?
     var touch_strip_alternate = StripAssignment()
     var poly_aftertouch = false
+    var button_idle_light = false
+    var button_idle_brightness = 1
     var client_name = "Mikro MIDI"
     var port_name = "Mikro MIDI"
 
@@ -98,6 +100,7 @@ struct MikroSettings: Codable, Equatable {
         case encoder_cc, encoder_mode, encoder_step, encoder_invert, encoder_relative_format, encoder_min, encoder_max, encoder_initial
         case encoder_switch_button, encoder_alternate, touch_strip_switch_button, touch_strip_alternate
         case touch_strip_cc, touch_strip_mode, poly_aftertouch, client_name, port_name
+        case button_idle_light, button_idle_brightness
     }
 
     init() { }
@@ -126,6 +129,8 @@ struct MikroSettings: Codable, Equatable {
         touch_strip_switch_button = try c.decodeIfPresent(Int.self, forKey: .touch_strip_switch_button)
         touch_strip_alternate = try c.decodeIfPresent(StripAssignment.self, forKey: .touch_strip_alternate) ?? touch_strip_alternate
         poly_aftertouch = try c.decodeIfPresent(Bool.self, forKey: .poly_aftertouch) ?? poly_aftertouch
+        button_idle_light = try c.decodeIfPresent(Bool.self, forKey: .button_idle_light) ?? button_idle_light
+        button_idle_brightness = try c.decodeIfPresent(Int.self, forKey: .button_idle_brightness) ?? button_idle_brightness
         client_name = try c.decodeIfPresent(String.self, forKey: .client_name) ?? client_name
         port_name = try c.decodeIfPresent(String.self, forKey: .port_name) ?? port_name
     }
@@ -174,6 +179,7 @@ struct MikroSettings: Codable, Equatable {
               pad_colors.allSatisfy({ (0...17).contains($0) }),
               button_ccs.allSatisfy({ (0...127).contains($0) }),
               (0...3).contains(pad_idle_brightness), (0...3).contains(pad_active_brightness),
+              (1...2).contains(button_idle_brightness),
               (1...16).contains(midi_channel), (0...127).contains(encoder_cc),
               (0...127).contains(touch_strip_cc), ["relative", "absolute"].contains(encoder_mode),
               (1...16).contains(encoder_step), ["offset", "twos_complement", "sign_magnitude"].contains(encoder_relative_format),
@@ -676,7 +682,7 @@ struct ActivityItem: Identifiable {
         if hasProcess { panic() }
         applyAssignments(from: MikroSettings())
         canUndoAssignmentReset = true
-        log("MIDI assignments reset; pad colors and brightness preserved")
+        log("MIDI assignments reset; pad colors and light settings preserved")
     }
 
     func undoAssignmentReset() {
@@ -697,6 +703,8 @@ struct ActivityItem: Identifiable {
         next.pad_colors = settings.pad_colors
         next.pad_idle_brightness = settings.pad_idle_brightness
         next.pad_active_brightness = settings.pad_active_brightness
+        next.button_idle_light = settings.button_idle_light
+        next.button_idle_brightness = settings.button_idle_brightness
         settings = next
     }
 
