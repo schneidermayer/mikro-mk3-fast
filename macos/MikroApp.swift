@@ -114,25 +114,14 @@ extension Color {
 struct MikroWindow: View {
     @Bindable var model: MikroModel
     @State private var showingReset = false
-    @State private var preparedPages: Set<Workspace> = [.pads]
 
     var body: some View {
         HStack(spacing: 0) {
             MikroSidebar(model: model, showingReset: $showingReset)
             Rectangle().fill(Studio.line).frame(width: 1)
             VStack(spacing: 0) {
-                ZStack {
-                    ForEach(Workspace.allCases, id: \.self) { workspace in
-                        if preparedPages.contains(workspace) || model.workspace == workspace {
-                            page(workspace)
-                                .opacity(model.workspace == workspace ? 1 : 0)
-                                .allowsHitTesting(model.workspace == workspace)
-                                .disabled(model.workspace != workspace)
-                                .accessibilityHidden(model.workspace != workspace)
-                                .zIndex(model.workspace == workspace ? 1 : 0)
-                        }
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                WorkspaceStack(model: model, workspace: model.workspace)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if model.canUndoAssignmentReset { MikroAssignmentUndoBanner(model: model) }
                 MikroFooter(model: model)
             }
@@ -142,22 +131,68 @@ struct MikroWindow: View {
         .foregroundStyle(Studio.text)
         .font(.system(size: 13))
         .tint(Studio.accent)
-        // Retain visited pages for quick tab changes without warming unused pages.
-        .onChange(of: model.workspace, initial: true) { _, workspace in preparedPages.insert(workspace) }
         .confirmationDialog("Restore default mappings and pad colors?", isPresented: $showingReset) {
             Button("Restore Defaults", role: .destructive) { model.reset() }
             Button("Cancel", role: .cancel) { }
         } message: { Text("Export a preset first if you want to keep your current settings.") }
     }
+}
 
-    @ViewBuilder private func page(_ workspace: Workspace) -> some View {
-        switch workspace {
-        case .pads: MikroPadsPage(model: model)
-        case .buttons: MikroButtonsPage(model: model)
-        case .knob: KnobWorkspace(model: model)
-        case .touchStrip: TouchStripWorkspace(model: model)
-        case .setup: MikroSetupPage(model: model)
+/// Keeps each visited page in its own hosting view and switches by hiding and
+/// showing those AppKit views. Hiding pages inside one SwiftUI stack made every
+/// tab change re-lay out all visited pages (about 40 ms; this takes about 6 ms).
+/// Hidden views also leave hit testing, the key view loop, and accessibility.
+struct WorkspaceStack: NSViewRepresentable {
+    let model: MikroModel
+    let workspace: Workspace
+
+    func makeNSView(context: Context) -> PageContainer { PageContainer() }
+
+    func updateNSView(_ container: PageContainer, context: Context) {
+        container.show(workspace, model: model)
+    }
+
+    @MainActor final class PageContainer: NSView {
+        private var pages: [Workspace: NSView] = [:]
+
+        func show(_ workspace: Workspace, model: MikroModel) {
+            if pages[workspace] == nil {
+                let host = NSHostingView(rootView: WorkspacePage(workspace: workspace, model: model))
+                // A separate hosting view does not inherit the window's SwiftUI styling.
+                host.appearance = NSAppearance(named: .darkAqua)
+                host.frame = bounds
+                addSubview(host)
+                pages[workspace] = host
+            }
+            for (page, view) in pages { view.isHidden = page != workspace }
         }
+
+        override func layout() {
+            super.layout()
+            for view in subviews { view.frame = bounds }
+        }
+    }
+}
+
+/// One workspace page with the window's shared text style and tint.
+private struct WorkspacePage: View {
+    let workspace: Workspace
+    let model: MikroModel
+
+    var body: some View {
+        Group {
+            switch workspace {
+            case .pads: MikroPadsPage(model: model)
+            case .buttons: MikroButtonsPage(model: model)
+            case .knob: KnobWorkspace(model: model)
+            case .touchStrip: TouchStripWorkspace(model: model)
+            case .setup: MikroSetupPage(model: model)
+            }
+        }
+        .foregroundStyle(Studio.text)
+        .font(.system(size: 13))
+        .tint(Studio.accent)
+        .preferredColorScheme(.dark)
     }
 }
 

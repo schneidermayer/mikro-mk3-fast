@@ -195,8 +195,10 @@ struct TouchStripWorkspace: View {
                                 .fill(Double(segment) / 31 <= Double(model.stripValue) / 127 && model.stripTouched ? Studio.accent : Studio.accent.opacity(0.07))
                                 .frame(height: 43)
                         }
-                    }.padding(13).background(Studio.inset, in: RoundedRectangle(cornerRadius: 10))
-                        .shadow(color: Studio.accent.opacity(model.stripTouched ? 0.08 : 0), radius: 18)
+                    }.padding(13).background(
+                        RoundedRectangle(cornerRadius: 10).fill(Studio.inset)
+                            .shadow(color: Studio.accent.opacity(model.stripTouched ? 0.08 : 0), radius: 18)
+                    )
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.07), value: model.stripValue)
                     HStack { Text("LEFT"); Spacer(); Text("RIGHT") }.font(.system(size: 10)).foregroundStyle(Studio.muted)
                 }.padding(26).background(Studio.surface, in: RoundedRectangle(cornerRadius: 14))

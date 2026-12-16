@@ -58,10 +58,15 @@ struct MikroPadsPage: View {
             .padding(10)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(LinearGradient(colors: [tint.opacity(glowing ? 0.65 : selected ? 0.24 : 0.15), tint.opacity(glowing ? 0.3 : 0.065)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 11))
+            // The glow is drawn by the tile shape alone: a shadow on the whole
+            // tile would re-render its text offscreen for all 16 pads on every click.
+            .background(
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(LinearGradient(colors: [tint.opacity(glowing ? 0.65 : selected ? 0.24 : 0.15), tint.opacity(glowing ? 0.3 : 0.065)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .shadow(color: tint.opacity(glowing ? 0.5 : selected ? 0.06 : 0), radius: glowing ? 19 : 9)
+            )
             .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(tint.opacity(selected || pressed ? 0.85 : 0.16), lineWidth: selected ? 1.5 : 1))
             .overlay(alignment: .bottom) { Capsule().fill(tint.opacity(pressed ? 1 : 0.6)).frame(width: 26, height: 2).padding(.bottom, 7) }
-            .shadow(color: tint.opacity(glowing ? 0.5 : selected ? 0.06 : 0), radius: glowing ? 19 : 9)
             .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: glowing ? 0.06 : 0.3), value: glowing)
         }.buttonStyle(.plain).accessibilityLabel("Pad \(number), \(MikroModel.noteName(model.settings.notemaps[index])), MIDI note \(model.settings.notemaps[index])")
