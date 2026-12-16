@@ -43,6 +43,10 @@ pub(crate) enum Event {
     Configured {
         settings: Settings,
     },
+    /// The hardware button changed a saved setting, so this is always sent.
+    FixedVelocity {
+        enabled: bool,
+    },
     Assignment {
         encoder_alternate: bool,
         touch_strip_alternate: bool,
@@ -148,6 +152,15 @@ impl Engine {
                 for pad in pads {
                     let velocity = ((pad.value >> 5).min(127) as u8).max(u8::from(pad.value > 0));
                     let note = self.settings.notemaps[pad.index];
+                    // Hit strength still decides whether the pad is pressed;
+                    // fixed velocity only replaces the note-on value.
+                    let sent_velocity = if self.settings.fixed_velocity
+                        && matches!(pad.event, PadEventType::NoteOn | PadEventType::PressOn)
+                    {
+                        self.settings.fixed_velocity_value
+                    } else {
+                        velocity
+                    };
                     let held = &mut self.held_pads[pad.index];
                     let pressed = match pad.event {
                         PadEventType::NoteOn | PadEventType::PressOn if velocity > 0 => Some(true),
@@ -163,13 +176,13 @@ impl Engine {
                         effects.midi.push([
                             (if pressed { 0x90 } else { 0x80 }) | channel,
                             note,
-                            velocity,
+                            sent_velocity,
                         ]);
                         if self.observing {
                             effects.events.push(Event::Pad {
                                 pad: physical_pad(pad.index),
                                 pressed,
-                                velocity,
+                                velocity: sent_velocity,
                                 note,
                                 channel: self.settings.midi_channel,
                             });
@@ -205,13 +218,19 @@ impl Engine {
                         self.strip_raw = 0;
                         assignment_changed = true;
                     }
+                    if rising && self.settings.is_fixed_velocity_button(button) {
+                        self.settings.fixed_velocity = !self.settings.fixed_velocity;
+                        effects.events.push(Event::FixedVelocity {
+                            enabled: self.settings.fixed_velocity,
+                        });
+                    }
                     if self.held_buttons[button] == pressed {
                         continue;
                     }
                     self.held_buttons[button] = pressed;
                     let cc = self.settings.button_ccs[button];
                     let value = if pressed { 127 } else { 0 };
-                    if (!self.settings.is_switch_button(button) && pressed)
+                    if (!self.settings.is_reserved_button(button) && pressed)
                         || (!pressed && self.button_midi_active[button])
                     {
                         effects.midi.push([0xb0 | channel, cc, value]);
@@ -400,7 +419,7 @@ impl Engine {
         // Reserving a pressed MIDI button must release its old CC, without
         // releasing unrelated notes or treating the held button as a new press.
         for button in 0..41 {
-            if settings.is_switch_button(button) && self.button_midi_active[button] {
+            if settings.is_reserved_button(button) && self.button_midi_active[button] {
                 let cc = self.settings.button_ccs[button];
                 effects
                     .midi
@@ -528,7 +547,10 @@ impl Engine {
             if let Some(button) = num::FromPrimitive::from_usize(index) {
                 let button: Buttons = button;
                 if lights.button_has_light(button) {
-                    let illuminated = if self.settings.is_switch_button(index) {
+                    // The Fixed Velocity button lights while fixed velocity is on.
+                    let illuminated = if self.settings.is_fixed_velocity_button(index) {
+                        self.settings.fixed_velocity
+                    } else if self.settings.is_switch_button(index) {
                         (self.settings.encoder_switch_button == Some(index as u8)
                             && self.encoder_alternate)
                             || (self.settings.touch_strip_switch_button == Some(index as u8)
@@ -1394,6 +1416,88 @@ mod tests {
         engine.paint(&mut lights);
         assert_eq!(lights.get_pad(0), (PadColors::Red, Brightness::Bright));
         assert_eq!(lights.get_pad(1), (PadColors::Blue, Brightness::Dim));
+    }
+
+    #[test]
+    fn fixed_velocity_replaces_note_on_velocity_only() {
+        let mut engine = Engine::new(Settings {
+            fixed_velocity: true,
+            fixed_velocity_value: 90,
+            poly_aftertouch: true,
+            ..Settings::default()
+        });
+        for value in [32, 4095] {
+            let press = engine.process(pad(13, PadEventType::NoteOn, value));
+            assert_eq!(press.midi, vec![[0x90, 37, 90]]);
+            assert!(matches!(press.events[0], Event::Pad { velocity: 90, .. }));
+            assert_eq!(
+                engine.process(pad(13, PadEventType::NoteOff, 0)).midi,
+                vec![[0x80, 37, 0]]
+            );
+        }
+        // A zero-strength report still does not count as a hit.
+        assert!(
+            engine
+                .process(pad(13, PadEventType::PressOn, 0))
+                .midi
+                .is_empty()
+        );
+        // Aftertouch keeps the real pressure.
+        engine.process(pad(13, PadEventType::NoteOn, 32));
+        assert_eq!(
+            engine.process(pad(13, PadEventType::Aftertouch, 2048)).midi,
+            vec![[0xa0, 37, 64]]
+        );
+        let mut settings = engine.settings.clone();
+        settings.fixed_velocity = false;
+        // Turning fixed velocity off does not cut held notes.
+        assert!(engine.configure(settings).midi.is_empty());
+        engine.process(pad(13, PadEventType::NoteOff, 0));
+        assert_eq!(
+            engine.process(pad(13, PadEventType::NoteOn, 32)).midi,
+            vec![[0x90, 37, 1]]
+        );
+    }
+
+    #[test]
+    fn fixed_velocity_button_toggles_reports_and_lights_without_cc() {
+        let mut engine = Engine::new(Settings {
+            fixed_velocity_button: true,
+            fixed_velocity_value: 110,
+            ..Settings::default()
+        });
+        let mut lights = Lights::new();
+        engine.set_observing(false);
+        let press = engine.process(controls(&[26], 0, 0));
+        assert!(press.midi.is_empty(), "a reserved button sends no CC");
+        assert!(matches!(
+            press.events[..],
+            [Event::FixedVelocity { enabled: true }]
+        ));
+        assert!(engine.process(controls(&[26], 0, 0)).events.is_empty());
+        assert!(engine.process(controls(&[], 0, 0)).midi.is_empty());
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::FixedVol), Brightness::Normal);
+        assert_eq!(
+            engine.process(pad(0, PadEventType::NoteOn, 32)).midi,
+            vec![[0x90, 48, 110]]
+        );
+        engine.process(controls(&[26], 0, 0));
+        assert!(!engine.settings.fixed_velocity);
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::FixedVol), Brightness::Off);
+
+        // Without the option the button is an ordinary CC button.
+        let mut plain = Engine::new(Settings::default());
+        assert_eq!(
+            plain.process(controls(&[26], 0, 0)).midi,
+            vec![[0xb0, 46, 127]]
+        );
+        assert!(!plain.settings.fixed_velocity);
+        // Reserving it while held releases its CC.
+        let mut settings = plain.settings.clone();
+        settings.fixed_velocity_button = true;
+        assert_eq!(plain.configure(settings).midi, vec![[0xb0, 46, 0]]);
     }
 
     #[test]

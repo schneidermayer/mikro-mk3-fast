@@ -90,6 +90,9 @@ struct MikroSettings: Codable, Equatable {
     var touch_strip_switch_button: Int?
     var touch_strip_alternate = StripAssignment()
     var poly_aftertouch = false
+    var fixed_velocity = false
+    var fixed_velocity_value = 100
+    var fixed_velocity_button = false
     var client_name = "Mikro MIDI"
     var port_name = "Mikro MIDI"
 
@@ -98,6 +101,7 @@ struct MikroSettings: Codable, Equatable {
         case encoder_cc, encoder_mode, encoder_step, encoder_invert, encoder_relative_format, encoder_min, encoder_max, encoder_initial
         case encoder_switch_button, encoder_alternate, touch_strip_switch_button, touch_strip_alternate
         case touch_strip_cc, touch_strip_mode, poly_aftertouch, client_name, port_name
+        case fixed_velocity, fixed_velocity_value, fixed_velocity_button
     }
 
     init() { }
@@ -126,8 +130,18 @@ struct MikroSettings: Codable, Equatable {
         touch_strip_switch_button = try c.decodeIfPresent(Int.self, forKey: .touch_strip_switch_button)
         touch_strip_alternate = try c.decodeIfPresent(StripAssignment.self, forKey: .touch_strip_alternate) ?? touch_strip_alternate
         poly_aftertouch = try c.decodeIfPresent(Bool.self, forKey: .poly_aftertouch) ?? poly_aftertouch
+        fixed_velocity = try c.decodeIfPresent(Bool.self, forKey: .fixed_velocity) ?? fixed_velocity
+        fixed_velocity_value = try c.decodeIfPresent(Int.self, forKey: .fixed_velocity_value) ?? fixed_velocity_value
+        fixed_velocity_button = try c.decodeIfPresent(Bool.self, forKey: .fixed_velocity_button) ?? fixed_velocity_button
         client_name = try c.decodeIfPresent(String.self, forKey: .client_name) ?? client_name
         port_name = try c.decodeIfPresent(String.self, forKey: .port_name) ?? port_name
+    }
+
+    /// Index of the hardware "Fixed Velocity" button.
+    static let fixedVelocityButton = 26
+    /// Whether the Fixed Velocity button can be reserved: it cannot also switch assignments.
+    var fixedVelocityButtonAvailable: Bool {
+        encoder_switch_button != Self.fixedVelocityButton && touch_strip_switch_button != Self.fixedVelocityButton
     }
 
     func encoderAssignment(alternate: Bool) -> EncoderAssignment {
@@ -174,6 +188,8 @@ struct MikroSettings: Codable, Equatable {
               pad_colors.allSatisfy({ (0...17).contains($0) }),
               button_ccs.allSatisfy({ (0...127).contains($0) }),
               (0...3).contains(pad_idle_brightness), (0...3).contains(pad_active_brightness),
+              (1...127).contains(fixed_velocity_value),
+              !fixed_velocity_button || fixedVelocityButtonAvailable,
               (1...16).contains(midi_channel), (0...127).contains(encoder_cc),
               (0...127).contains(touch_strip_cc), ["relative", "absolute"].contains(encoder_mode),
               (1...16).contains(encoder_step), ["offset", "twos_complement", "sign_magnitude"].contains(encoder_relative_format),
@@ -319,6 +335,7 @@ struct ActivityItem: Identifiable {
     var activeEncoderAssignment: EncoderAssignment { settings.encoderAssignment(alternate: encoderAlternate) }
     var activeStripAssignment: StripAssignment { settings.stripAssignment(alternate: touchStripAlternate) }
     func assignmentSwitchLabel(for button: Int) -> String? {
+        if settings.fixed_velocity_button && button == MikroSettings.fixedVelocityButton { return "Fixed velocity on/off" }
         let knob = settings.encoder_switch_button == button
         let strip = settings.touch_strip_switch_button == button
         if knob && strip { return "Knob + strip A/B" }
@@ -643,6 +660,11 @@ struct ActivityItem: Identifiable {
             let mode = event["mode"] as? String ?? activeStripAssignment.mode
             let cc = event["cc"] as? Int ?? activeStripAssignment.cc
             log("Touch strip  ·  \(mode == "pitch_bend" ? "pitch bend" : "CC \(cc)")  ·  \(stripValue)")
+        case "fixed_velocity":
+            // The hardware button changed a saved setting: keep it even while hidden.
+            guard let enabled = event["enabled"] as? Bool else { return }
+            if settings.fixed_velocity != enabled { settings.fixed_velocity = enabled }
+            log("Fixed velocity  ·  \(enabled ? "on · \(settings.fixed_velocity_value)" : "off")")
         case "configured": break
         case "error":
             statusMessage = event["message"] as? String ?? "Driver error"

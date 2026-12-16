@@ -13,3 +13,9 @@ touch_strip_cc = 9
 # touch_strip_switch_button = 3
 # encoder_alternate = { cc = 74, mode = "absolute", initial = 64 }
 # touch_strip_alternate = { cc = 1, mode = "cc" }
+
+# Optional: every pad sends one velocity. The Fixed Velocity button can
+# turn it on and off (that button then stops sending its CC).
+# fixed_velocity = true
+# fixed_velocity_value = 100
+# fixed_velocity_button = true

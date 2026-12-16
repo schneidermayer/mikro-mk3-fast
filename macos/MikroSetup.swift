@@ -18,7 +18,8 @@ struct MikroButtonsPage: View {
                                 Label(label, systemImage: "arrow.triangle.2.circlepath")
                                     .font(.system(size: 10)).foregroundStyle(Studio.accent)
                                     .frame(maxWidth: .infinity, alignment: .leading).frame(height: 26)
-                                    .help("Change this button in the Knob or Touch strip page.")
+                                    .help(index == MikroSettings.fixedVelocityButton && model.settings.fixed_velocity_button
+                                          ? "Change this in Setup." : "Change this button in the Knob or Touch strip page.")
                             } else {
                                 HStack {
                                     Text("CC").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(Studio.muted)
@@ -57,6 +58,20 @@ struct MikroSetupPage: View {
                             Picker("On press brightness", selection: $model.settings.pad_active_brightness) { Text("Off").tag(0); Text("Low").tag(1); Text("Medium").tag(2); Text("High").tag(3) }.pickerStyle(.segmented).labelsHidden()
                         }
                         Toggle("Pad glow in this app", isOn: $model.glowEnabled).toggleStyle(.switch).controlSize(.small)
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Toggle("Fixed velocity", isOn: $model.settings.fixed_velocity).toggleStyle(.switch).controlSize(.small)
+                                Spacer()
+                                MIDIIntegerField(value: $model.settings.fixed_velocity_value, range: 1...127, label: "Fixed velocity value")
+                                    .disabled(!model.settings.fixed_velocity)
+                            }
+                            Toggle("Use the Mikro’s Fixed Velocity button to turn this on and off", isOn: $model.settings.fixed_velocity_button).toggleStyle(.switch).controlSize(.small)
+                                .disabled(!model.settings.fixedVelocityButtonAvailable)
+                            Text(model.settings.fixedVelocityButtonAvailable
+                                 ? "Note pads send the same velocity however hard you hit. The hardware button lights while fixed velocity is on and no longer sends its CC."
+                                 : "Fixed Velocity already switches a knob or strip assignment. Choose another switch button to use it here.")
+                                .font(.system(size: 10)).foregroundStyle(Studio.muted).fixedSize(horizontal: false, vertical: true)
+                        }
                         Toggle("Polyphonic aftertouch", isOn: $model.settings.poly_aftertouch).toggleStyle(.switch).controlSize(.small)
                         Button { model.panic() } label: {
                             Label("All notes off (Panic)", systemImage: "speaker.slash")

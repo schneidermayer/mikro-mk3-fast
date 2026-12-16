@@ -27,6 +27,7 @@ On macOS, the driver waits for USB events and commands without periodic device p
 ## Controls
 
 - **Pads:** velocity-sensitive notes, optional aftertouch, eight color palettes, and adjustable LED brightness. ⌘-click or ⇧-click to color or transpose several pads together.
+- **Fixed velocity:** in Setup, make all pads send one velocity (1–127) however hard you hit. Optionally the Mikro's **Fixed Velocity** button turns it on and off while you play; its LED shows the state and it no longer sends its CC.
 - **Buttons:** individual CC assignments with press/release feedback.
 - **Knob:** relative or absolute CC, direction, step size, range, and separate press/touch mappings.
 - **Touch strip:** CC or 14-bit pitch bend.

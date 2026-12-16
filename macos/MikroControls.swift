@@ -24,6 +24,7 @@ struct KnobWorkspace: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 AssignmentSwitchingCard(control: "Knob", switchButton: $model.settings.encoder_switch_button,
+                    excluded: model.settings.fixed_velocity_button ? [MikroSettings.fixedVelocityButton] : [],
                     editingAlternate: $editingAlternate, activeAlternate: model.encoderAlternate, connected: model.connected)
                 HStack(alignment: .top, spacing: 28) {
                     knobMonitor.frame(width: 260)
@@ -176,6 +177,7 @@ struct TouchStripWorkspace: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 AssignmentSwitchingCard(control: "Touch strip", switchButton: $model.settings.touch_strip_switch_button,
+                    excluded: model.settings.fixed_velocity_button ? [MikroSettings.fixedVelocityButton] : [],
                     editingAlternate: $editingAlternate, activeAlternate: model.touchStripAlternate, connected: model.connected)
                 VStack(alignment: .leading, spacing: 25) {
                     HStack {
@@ -229,6 +231,8 @@ struct TouchStripWorkspace: View {
 private struct AssignmentSwitchingCard: View {
     let control: String
     @Binding var switchButton: Int?
+    /// Buttons reserved for something else, such as the fixed velocity button.
+    let excluded: Set<Int>
     @Binding var editingAlternate: Bool
     let activeAlternate: Bool
     let connected: Bool
@@ -244,7 +248,7 @@ private struct AssignmentSwitchingCard: View {
             HStack(spacing: 22) {
                 Picker("Switch button", selection: $switchButton) {
                     Text("Off").tag(nil as Int?)
-                    ForEach(0..<40, id: \.self) { index in
+                    ForEach((0..<40).filter { !excluded.contains($0) }, id: \.self) { index in
                         Text(MikroModel.buttonNames[index]).tag(Optional(index))
                     }
                 }.frame(maxWidth: .infinity).accessibilityLabel("\(control) assignment switch button")

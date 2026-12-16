@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+/// Index of the hardware "Fixed Velocity" button (Buttons::FixedVol).
+pub(crate) const FIXED_VELOCITY_BUTTON: usize = 26;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct EncoderAssignment {
@@ -98,6 +101,11 @@ pub(crate) struct Settings {
     pub touch_strip_switch_button: Option<u8>,
     pub touch_strip_alternate: StripAssignment,
     pub poly_aftertouch: bool,
+    /// Note pads send `fixed_velocity_value` instead of the hit strength.
+    pub fixed_velocity: bool,
+    pub fixed_velocity_value: u8,
+    /// Reserve the hardware Fixed Velocity button to turn `fixed_velocity` on and off.
+    pub fixed_velocity_button: bool,
 }
 
 impl Default for Settings {
@@ -128,6 +136,9 @@ impl Default for Settings {
             touch_strip_switch_button: None,
             touch_strip_alternate: StripAssignment::default(),
             poly_aftertouch: false,
+            fixed_velocity: false,
+            fixed_velocity_value: 100,
+            fixed_velocity_button: false,
         }
     }
 }
@@ -159,6 +170,15 @@ impl Settings {
         ]
     }
 
+    pub(crate) fn is_fixed_velocity_button(&self, button: usize) -> bool {
+        self.fixed_velocity_button && button == FIXED_VELOCITY_BUTTON
+    }
+
+    /// Reserved buttons control the driver instead of sending their CC.
+    pub(crate) fn is_reserved_button(&self, button: usize) -> bool {
+        self.is_switch_button(button) || self.is_fixed_velocity_button(button)
+    }
+
     pub(crate) fn is_switch_button(&self, button: usize) -> bool {
         self.encoder_switch_button == Some(button as u8)
             || self.touch_strip_switch_button == Some(button as u8)
@@ -185,6 +205,17 @@ impl Settings {
             if values.iter().any(|value| *value > max) {
                 return Err(format!("{name} values must be between 0 and {max}"));
             }
+        }
+        if !(1..=127).contains(&self.fixed_velocity_value) {
+            return Err("fixed_velocity_value must be between 1 and 127".into());
+        }
+        if self.fixed_velocity_button
+            && [self.encoder_switch_button, self.touch_strip_switch_button]
+                .contains(&Some(FIXED_VELOCITY_BUTTON as u8))
+        {
+            return Err(
+                "The Fixed Velocity button cannot also be an assignment switch button".into(),
+            );
         }
         if !(1..=16).contains(&self.midi_channel) {
             return Err("midi_channel must be between 1 and 16".into());
@@ -318,6 +349,36 @@ mod tests {
                 "accepted {source}"
             );
         }
+    }
+
+    #[test]
+    fn fixed_velocity_defaults_off_and_rejects_invalid_values() {
+        let legacy: Settings = serde_json::from_str(r#"{"encoder_switch_button":26}"#).unwrap();
+        legacy.validate().unwrap();
+        assert!(!legacy.fixed_velocity && !legacy.fixed_velocity_button);
+        assert_eq!(legacy.fixed_velocity_value, 100);
+        let settings: Settings = serde_json::from_str(
+            r#"{"fixed_velocity":true,"fixed_velocity_value":127,"fixed_velocity_button":true}"#,
+        )
+        .unwrap();
+        settings.validate().unwrap();
+        assert!(settings.is_reserved_button(26) && !settings.is_reserved_button(25));
+        for source in [
+            r#"{"fixed_velocity_value":0}"#,
+            r#"{"fixed_velocity_value":128}"#,
+            r#"{"fixed_velocity_button":true,"encoder_switch_button":26}"#,
+            r#"{"fixed_velocity_button":true,"touch_strip_switch_button":26}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<Settings>(source)
+                    .unwrap()
+                    .validate()
+                    .is_err(),
+                "accepted {source}"
+            );
+        }
+        assert!(serde_json::from_str::<Settings>(r#"{"fixed_velocity":"true"}"#).is_err());
+        assert!(serde_json::from_str::<Settings>(r#"{"fixed_velocity_value":300}"#).is_err());
     }
 
     #[test]
