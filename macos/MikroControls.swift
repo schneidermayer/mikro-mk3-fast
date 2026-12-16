@@ -184,21 +184,21 @@ struct TouchStripWorkspace: View {
                         liveBadge(model.connected ? (model.stripTouched ? "Touch active" : "Ready") : "Disconnected", active: model.connected)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(String(format: "%03d", model.stripValue)).font(.system(size: 46, weight: .medium, design: .monospaced)).tracking(-2)
-                        Text("POSITION / 127").font(.system(size: 9, weight: .semibold)).tracking(1.4).foregroundStyle(Studio.muted)
+                        Text(stripReadout).font(.system(size: 46, weight: .medium, design: .monospaced)).tracking(-2)
+                        Text(livePitchBend ? "BEND · 0 = CENTER" : "VALUE / 127").font(.system(size: 9, weight: .semibold)).tracking(1.4).foregroundStyle(Studio.muted)
                         Spacer()
                         Text("\(model.touchStripAlternate ? "B" : "A") · " + (model.activeStripAssignment.mode == "pitch_bend" ? "Pitch bend" : "CC \(model.activeStripAssignment.cc)")).font(.system(size: 13, weight: .medium)).foregroundStyle(Studio.accent)
                     }
                     HStack(spacing: 6) {
                         ForEach(0..<32) { segment in
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(Double(segment) / 31 <= Double(model.stripValue) / 127 && model.stripTouched ? Studio.accent : Studio.accent.opacity(0.07))
+                                .fill(segmentLit(segment) ? Studio.accent.opacity(model.stripTouched ? 1 : 0.6) : Studio.accent.opacity(0.07))
                                 .frame(height: 43)
                         }
                     }.padding(13).background(Studio.inset, in: RoundedRectangle(cornerRadius: 10))
                         .shadow(color: Studio.accent.opacity(model.stripTouched ? 0.08 : 0), radius: 18)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.07), value: model.stripValue)
-                    HStack { Text("LEFT"); Spacer(); Text("RIGHT") }.font(.system(size: 10)).foregroundStyle(Studio.muted)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.07), value: model.stripDisplay)
+                    HStack { Text(livePitchBend ? "DOWN" : "LEFT"); Spacer(); if livePitchBend { Text("CENTER") ; Spacer() }; Text(livePitchBend ? "UP" : "RIGHT") }.font(.system(size: 10)).foregroundStyle(Studio.muted)
                 }.padding(26).background(Studio.surface, in: RoundedRectangle(cornerRadius: 14))
                 HStack(alignment: .top, spacing: 18) {
                     VStack(alignment: .leading, spacing: 20) {
@@ -209,12 +209,31 @@ struct TouchStripWorkspace: View {
                     }.padding(24).frame(maxWidth: .infinity).background(Studio.surface, in: RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 15) {
                         overline("BEHAVIOR")
-                        Text(pitchBend ? "Your instrument sets the bend range. Pitch holds on release; Panic resets it." : "Assign with MIDI Learn in your DAW. The value holds when you lift your finger.")
+                        Text(pitchBend ? "Rests in the middle: slide left to bend down, right to bend up. Springs back to the middle when you let go. Your instrument sets the bend range." : "Assign with MIDI Learn in your DAW. The value holds when you lift your finger, and the strip keeps showing it.")
                             .font(.system(size: 12)).foregroundStyle(Studio.muted).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     }.padding(24).frame(maxWidth: .infinity, alignment: .leading).background(Studio.accent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
                 }
             }.padding(28)
         }
+    }
+
+    /// The live assignment, which may differ from the one being edited.
+    private var livePitchBend: Bool { model.activeStripAssignment.mode == "pitch_bend" }
+
+    private var stripReadout: String {
+        guard let value = model.stripDisplay else { return "–––" }
+        return livePitchBend ? String(format: "%+d", value - 64) : String(format: "%03d", value)
+    }
+
+    /// Mirrors the hardware LEDs: CC fills from the left, pitch bend from the center.
+    private func segmentLit(_ segment: Int) -> Bool {
+        guard let value = model.stripDisplay else { return false }
+        let position = Double(segment) / 31, level = Double(value) / 127
+        if livePitchBend {
+            let center = 64.0 / 127, half = 0.5 / 31
+            return position >= min(center, level) - half && position <= max(center, level) + half
+        }
+        return position <= level
     }
 
     private func mappingValue<Value>(_ keyPath: WritableKeyPath<StripAssignment, Value>) -> Binding<Value> {

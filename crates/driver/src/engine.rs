@@ -39,6 +39,8 @@ pub(crate) enum Event {
         touched: bool,
         cc: u8,
         mode: String,
+        /// What the strip LEDs show: the held value, or None if unknown.
+        display: Option<u8>,
     },
     Configured {
         settings: Settings,
@@ -49,6 +51,7 @@ pub(crate) enum Event {
         encoder_value: u8,
         strip_value: u8,
         strip_touched: bool,
+        strip_display: Option<u8>,
     },
     Snapshot {
         encoder_alternate: bool,
@@ -58,6 +61,7 @@ pub(crate) enum Event {
         encoder_value: u8,
         strip_value: u8,
         strip_touched: bool,
+        strip_display: Option<u8>,
     },
 }
 
@@ -77,6 +81,9 @@ pub(crate) struct Engine {
     // Physical edges survive Panic/configure, which clear MIDI feedback.
     physical_buttons: [bool; 41],
     button_midi_active: [bool; 41],
+    // Last value each strip assignment sent, so the LEDs can keep showing it
+    // after release. None until that assignment sends anything.
+    strip_lit: [Option<u8>; 2],
     encoder_assignments: [EncoderAssignment; 2],
     strip_assignments: [StripAssignment; 2],
     encoder_alternate: bool,
@@ -106,6 +113,7 @@ impl Engine {
             held_buttons: [false; 41],
             physical_buttons: [false; 41],
             button_midi_active: [false; 41],
+            strip_lit: [None; 2],
             encoder_assignments,
             strip_assignments,
             encoder_alternate: false,
@@ -137,6 +145,7 @@ impl Engine {
             encoder_value: self.encoder_value,
             strip_value: self.strip_value,
             strip_touched: self.strip_raw != 0,
+            strip_display: self.strip_display(),
         }
     }
 
@@ -275,6 +284,8 @@ impl Engine {
                     let touched = slider != 0;
                     if touched {
                         self.strip_value = strip_value(slider);
+                        self.strip_lit[usize::from(self.touch_strip_alternate)] =
+                            Some(self.strip_value);
                         if mapping.mode == "pitch_bend" {
                             let bend = (u32::from(slider - 1) * 16383 / 199) as u16;
                             self.pitch_bend_active = bend != 8192;
@@ -290,16 +301,26 @@ impl Engine {
                                 .midi
                                 .push([0xb0 | channel, mapping.cc, self.strip_value]);
                         }
+                    } else if mapping.mode == "pitch_bend" {
+                        // Like a pitch wheel: letting go springs back to the center.
+                        if self.pitch_bend_active {
+                            effects.midi.push([0xe0 | channel, 0, 64]);
+                            self.pitch_bend_active = false;
+                        }
+                        self.strip_value = STRIP_CENTER;
                     }
+                    self.strip_raw = slider;
                     if self.observing {
+                        let mapping =
+                            &self.strip_assignments[usize::from(self.touch_strip_alternate)];
                         effects.events.push(Event::Strip {
                             value: self.strip_value,
                             touched,
                             cc: mapping.cc,
                             mode: mapping.mode.clone(),
+                            display: self.strip_display(),
                         });
                     }
-                    self.strip_raw = slider;
                     effects.lights_changed = true;
                 }
             }
@@ -319,6 +340,7 @@ impl Engine {
             encoder_value: self.encoder_value,
             strip_value: self.strip_value,
             strip_touched,
+            strip_display: self.strip_display(),
         }
     }
 
@@ -334,18 +356,38 @@ impl Engine {
     }
 
     fn clear_strip_output(&mut self, effects: &mut Effects) {
-        let mapping = &self.strip_assignments[usize::from(self.touch_strip_alternate)];
+        let bank = usize::from(self.touch_strip_alternate);
+        let mapping = &self.strip_assignments[bank];
         if mapping.mode == "pitch_bend" && self.pitch_bend_active {
             effects
                 .midi
                 .push([0xe0 | (self.settings.midi_channel - 1), 0, 64]);
             self.pitch_bend_active = false;
+            self.strip_lit[bank] = Some(STRIP_CENTER);
         }
         if mapping.mode == "cc" && mapping.cc == 64 && self.sustain_active {
             effects
                 .midi
                 .push([0xb0 | (self.settings.midi_channel - 1), 64, 0]);
             self.sustain_active = false;
+            self.strip_lit[bank] = Some(0);
+        }
+    }
+
+    fn strip_is_pitch_bend(&self) -> bool {
+        self.strip_assignments[usize::from(self.touch_strip_alternate)].mode == "pitch_bend"
+    }
+
+    /// The strip value shown on the LEDs and in the app: the touch position,
+    /// otherwise the held CC value or the pitch-bend center. None until a CC
+    /// assignment has sent anything.
+    fn strip_display(&self) -> Option<u8> {
+        if self.strip_raw != 0 {
+            Some(self.strip_value)
+        } else if self.strip_is_pitch_bend() {
+            Some(STRIP_CENTER)
+        } else {
+            self.strip_lit[usize::from(self.touch_strip_alternate)]
         }
     }
 
@@ -380,6 +422,12 @@ impl Engine {
         if strip_changed || reset_strip {
             self.clear_strip_output(&mut effects);
             self.strip_raw = 0;
+        }
+        for (bank, assignment) in strip_assignments.iter().enumerate() {
+            // A new strip mapping has not sent a value yet.
+            if self.strip_assignments[bank] != *assignment {
+                self.strip_lit[bank] = None;
+            }
         }
         for (bank, assignment) in encoder_assignments.iter().enumerate() {
             if self.encoder_assignments[bank].value_mapping_changed(assignment) {
@@ -479,18 +527,23 @@ impl Engine {
         if self.pitch_bend_active {
             effects.midi.push([0xe0 | channel, 0, 64]);
             self.pitch_bend_active = false;
+            self.strip_lit[usize::from(self.touch_strip_alternate)] = Some(STRIP_CENTER);
         }
-        if self.observing && self.strip_raw != 0 {
+        let was_touched = self.strip_raw != 0;
+        self.strip_raw = 0;
+        let bank = usize::from(self.touch_strip_alternate);
+        if self.strip_assignments[bank].mode == "pitch_bend" {
+            self.strip_value = STRIP_CENTER;
+        }
+        if self.observing && was_touched {
             effects.events.push(Event::Strip {
                 value: self.strip_value,
                 touched: false,
-                cc: self.strip_assignments[usize::from(self.touch_strip_alternate)].cc,
-                mode: self.strip_assignments[usize::from(self.touch_strip_alternate)]
-                    .mode
-                    .clone(),
+                cc: self.strip_assignments[bank].cc,
+                mode: self.strip_assignments[bank].mode.clone(),
+                display: self.strip_display(),
             });
         }
-        self.strip_raw = 0;
         self.encoder_previous = None;
         effects
     }
@@ -547,13 +600,27 @@ impl Engine {
                 }
             }
         }
-        if self.strip_raw != 0 {
-            let selected = usize::from(self.strip_value) * 24 / 127;
-            for index in 0..=selected {
+        // While touched the tip is bright; afterwards the strip keeps showing
+        // the value the receiver holds, slightly quieter. Pitch bend fills
+        // from the center, where it rests.
+        let tip = if self.strip_raw != 0 {
+            Brightness::Bright
+        } else {
+            Brightness::Normal
+        };
+        if let Some(value) = self.strip_display() {
+            let selected = usize::from(value) * 24 / 127;
+            let center = usize::from(STRIP_CENTER) * 24 / 127;
+            let range = if self.strip_is_pitch_bend() {
+                selected.min(center)..=selected.max(center)
+            } else {
+                0..=selected
+            };
+            for index in range {
                 lights.set_slider(
                     index,
                     if index == selected {
-                        Brightness::Bright
+                        tip
                     } else {
                         Brightness::Dim
                     },
@@ -562,6 +629,9 @@ impl Engine {
         }
     }
 }
+
+/// Strip display value for a centered pitch bend: the middle of 25 LEDs.
+const STRIP_CENTER: u8 = 64;
 
 fn physical_pad(index: usize) -> usize {
     (3 - index / 4) * 4 + index % 4 + 1
@@ -770,8 +840,14 @@ mod tests {
             engine.process(controls(&[], 0, 0));
             engine.process(controls(&[11], 0, 0));
             engine.process(controls(&[], 0, 200));
-            engine.process(controls(&[], 0, 0));
-            assert_eq!(engine.process(controls(&[11], 0, 0)).midi, vec![cleanup]);
+            let release = engine.process(controls(&[], 0, 0)).midi;
+            // Pitch bend springs back on release, so only a held sustain is left to clear.
+            if mode == "pitch_bend" {
+                assert_eq!(release, vec![cleanup]);
+                assert!(engine.process(controls(&[11], 0, 0)).midi.is_empty());
+            } else {
+                assert_eq!(engine.process(controls(&[11], 0, 0)).midi, vec![cleanup]);
+            }
         }
         let mut engine = Engine::new(Settings {
             encoder_cc: 64,
@@ -904,7 +980,7 @@ mod tests {
             engine.process(pad(12, PadEventType::NoteOn, 2048));
             engine.process(controls(&[], 0, 0));
             engine.process(controls(&[3, 11], 1, 200));
-            engine.process(controls(&[], 1, 0));
+            engine.process(controls(&[], 1, 200));
             let mut settings = engine.settings.clone();
             if link_encoder {
                 settings.encoder_switch_button = Some(11);
@@ -1257,7 +1333,10 @@ mod tests {
             engine.process(controls(&[], 0, 200)).midi,
             vec![[0xef, 127, 127]]
         );
-        assert!(engine.process(controls(&[], 0, 0)).midi.is_empty());
+        assert_eq!(
+            engine.process(controls(&[], 0, 0)).midi,
+            vec![[0xef, 0, 64]]
+        );
     }
 
     #[test]
@@ -1268,24 +1347,35 @@ mod tests {
             ..Settings::default()
         });
         engine.process(controls(&[], 0, 200));
-        engine.process(controls(&[], 0, 0));
+        let release = engine.process(controls(&[], 0, 0));
+        assert_eq!(release.midi, vec![[0xe2, 0, 64]]);
+        assert!(matches!(
+            release.events[0],
+            Event::Strip {
+                touched: false,
+                value: STRIP_CENTER,
+                display: Some(STRIP_CENTER),
+                ..
+            }
+        ));
+        // Already centered: nothing more to reset.
+        assert_eq!(engine.release_all().midi, vec![[0xb2, 123, 0]]);
+
+        // Held bends are centered by Panic, channel changes and mode changes.
+        engine.process(controls(&[], 0, 200));
         assert_eq!(
             engine.release_all().midi,
             vec![[0xb2, 123, 0], [0xe2, 0, 64]]
         );
-        assert_eq!(engine.release_all().midi, vec![[0xb2, 123, 0]]);
-
         engine.process(controls(&[], 0, 1));
-        engine.process(controls(&[], 0, 0));
         let mut settings = engine.settings.clone();
         settings.midi_channel = 4;
         assert_eq!(
             engine.configure(settings).midi,
             vec![[0xb2, 123, 0], [0xe2, 0, 64]]
         );
-
-        engine.process(controls(&[], 0, 200));
         engine.process(controls(&[], 0, 0));
+        engine.process(controls(&[], 0, 200));
         let mut settings = engine.settings.clone();
         settings.touch_strip_mode = "cc".into();
         assert_eq!(engine.configure(settings).midi, vec![[0xe3, 0, 64]]);
@@ -1394,6 +1484,93 @@ mod tests {
         engine.paint(&mut lights);
         assert_eq!(lights.get_pad(0), (PadColors::Red, Brightness::Bright));
         assert_eq!(lights.get_pad(1), (PadColors::Blue, Brightness::Dim));
+    }
+
+    fn strip_leds(engine: &Engine) -> Vec<Brightness> {
+        let mut lights = Lights::new();
+        engine.paint(&mut lights);
+        // Slider LEDs follow the pads in the status report (55..80).
+        lights.report()[56..81]
+            .iter()
+            .map(|value| num::FromPrimitive::from_u8(*value).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn strip_keeps_showing_its_last_value_after_release() {
+        let mut engine = Engine::new(Settings::default());
+        assert!(strip_leds(&engine).iter().all(|b| *b == Brightness::Off));
+        engine.process(controls(&[], 0, 200));
+        let touched = strip_leds(&engine);
+        assert_eq!(touched[24], Brightness::Bright);
+        engine.process(controls(&[], 0, 0));
+        let released = strip_leds(&engine);
+        assert_eq!(released[24], Brightness::Normal);
+        assert!(released[..24].iter().all(|b| *b == Brightness::Dim));
+        engine.process(controls(&[], 0, 1));
+        engine.process(controls(&[], 0, 0));
+        let bottom = strip_leds(&engine);
+        assert_eq!(bottom[0], Brightness::Normal);
+        assert!(bottom[1..].iter().all(|b| *b == Brightness::Off));
+        // Panic keeps a CC value: the receiver still holds it.
+        engine.panic();
+        assert_eq!(strip_leds(&engine)[0], Brightness::Normal);
+        // A new strip CC has not sent anything yet.
+        let mut settings = engine.settings.clone();
+        settings.touch_strip_cc = 10;
+        engine.configure(settings);
+        assert!(strip_leds(&engine).iter().all(|b| *b == Brightness::Off));
+    }
+
+    #[test]
+    fn pitch_bend_strip_rests_at_center_and_each_bank_shows_its_own_value() {
+        let mut engine = Engine::new(Settings {
+            touch_strip_mode: "pitch_bend".into(),
+            touch_strip_switch_button: Some(3),
+            ..Settings::default()
+        });
+        let rest = strip_leds(&engine);
+        assert_eq!(
+            rest[12],
+            Brightness::Normal,
+            "pitch bend starts at the center"
+        );
+        assert_eq!(rest.iter().filter(|b| **b != Brightness::Off).count(), 1);
+        engine.process(controls(&[], 0, 200));
+        let up = strip_leds(&engine);
+        assert_eq!(up[24], Brightness::Bright);
+        assert!(up[12..24].iter().all(|b| *b == Brightness::Dim));
+        assert!(
+            up[..12].iter().all(|b| *b == Brightness::Off),
+            "fills from the center"
+        );
+        engine.process(controls(&[], 0, 1));
+        let down = strip_leds(&engine);
+        assert_eq!(down[0], Brightness::Bright);
+        assert!(down[1..=12].iter().all(|b| *b == Brightness::Dim));
+        assert!(down[13..].iter().all(|b| *b == Brightness::Off));
+        engine.process(controls(&[], 0, 0));
+        assert_eq!(
+            strip_leds(&engine),
+            rest,
+            "letting go returns to the center"
+        );
+        // Assignment B (CC) has its own, still unknown value.
+        engine.process(controls(&[3], 0, 0));
+        engine.process(controls(&[], 0, 0));
+        assert!(strip_leds(&engine).iter().all(|b| *b == Brightness::Off));
+        assert!(matches!(
+            engine.snapshot(),
+            Event::Snapshot {
+                strip_display: None,
+                ..
+            }
+        ));
+        engine.process(controls(&[], 0, 1));
+        engine.process(controls(&[], 0, 0));
+        assert_eq!(strip_leds(&engine)[0], Brightness::Normal);
+        engine.process(controls(&[3], 0, 0));
+        assert_eq!(strip_leds(&engine), rest, "A is still centered");
     }
 
     #[test]

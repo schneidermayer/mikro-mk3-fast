@@ -29,7 +29,7 @@ On macOS, the driver waits for USB events and commands without periodic device p
 - **Pads:** velocity-sensitive notes, optional aftertouch, eight color palettes, and adjustable LED brightness. ⌘-click or ⇧-click to color or transpose several pads together.
 - **Buttons:** individual CC assignments with press/release feedback.
 - **Knob:** relative or absolute CC, direction, step size, range, and separate press/touch mappings.
-- **Touch strip:** CC or 14-bit pitch bend.
+- **Touch strip:** CC or 14-bit pitch bend. The LEDs and the app show the held CC value, or the bend from the center.
 - **Button switching:** two assignments each for the knob and touch strip, toggled by a hardware button, including while the app runs in the background.
 - **Presets:** import/export JSON from the sidebar. Settings save automatically. **Setup → Reset MIDI assignments** preserves colors and supports Undo.
 - **Background:** choose **Run in background** in the sidebar to close the window and keep playing. In **Setup → App behavior** (⌘,), choose whether closing the window keeps the app running and whether it appears in the menu bar, Dock, or both. At least one remains enabled so you can always reopen the app. These preferences save separately from MIDI presets.
@@ -63,7 +63,7 @@ On macOS, the driver waits for USB events and commands without periodic device p
 
 Match your DAW's relative encoder format: **64 offset = 65/63**, **two's complement = 1/127**, or **sign magnitude = 1/65**. Step size is 1–16; relative mode sends repeated increments. Absolute mode defaults to 0–127, starting at 64.
 
-Use MIDI Learn to assign controls. Play, Record, and Stop send CC 42, 43, and 44—not MIDI clock or transport messages. The strip holds its last value after release; Panic centers pitch bend. Pad colors use the controller's fixed palette.
+Use MIDI Learn to assign controls. Play, Record, and Stop send CC 42, 43, and 44—not MIDI clock or transport messages. In CC mode the strip holds its last value after release. In pitch-bend mode it rests in the middle, bends down to the left and up to the right, and springs back to the middle when you let go. Pad colors use the controller's fixed palette.
 
 ### Switch assignments while playing
 

@@ -270,6 +270,9 @@ struct ActivityItem: Identifiable {
     var encoderLastDelta = 0
     var stripValue = 0
     var stripTouched = false
+    /// What the strip LEDs show: the held CC value or the pitch-bend position (64 = center).
+    /// nil until a CC assignment has sent a value.
+    var stripDisplay: Int?
     var errorMessage: String?
     var canUndoAssignmentReset = false
     var autoStart: Bool { didSet { if !preview { UserDefaults.standard.set(autoStart, forKey: "autoStart") } } }
@@ -512,6 +515,14 @@ struct ActivityItem: Identifiable {
         touchStripAlternate = false
         encoderValue = settings.encoder_initial
         stripValue = 0
+        stripDisplay = nil
+    }
+
+    /// Reads the driver's strip display value; events without it fall back to the touch.
+    private func updateStripDisplay(_ event: [String: Any], key: String, touched: Bool, value: Int) {
+        if let display = event[key] as? Int, (0...127).contains(display) { stripDisplay = display }
+        else if event[key] is NSNull { stripDisplay = nil }
+        else if touched { stripDisplay = value }
     }
 
     private func scheduleSave() {
@@ -593,6 +604,7 @@ struct ActivityItem: Identifiable {
             encoderHasActivity = activeEncoderAssignment.mode == "absolute"
             stripValue = currentStrip
             stripTouched = touched
+            updateStripDisplay(event, key: "strip_display", touched: touched, value: currentStrip)
             awaitingInputSnapshot = false
         case "assignment":
             guard let encoder = event["encoder_alternate"] as? Bool,
@@ -607,6 +619,7 @@ struct ActivityItem: Identifiable {
             encoderValue = currentEncoder
             stripValue = currentStrip
             stripTouched = event["strip_touched"] as? Bool ?? stripTouched
+            updateStripDisplay(event, key: "strip_display", touched: stripTouched, value: currentStrip)
             if encoderChanged {
                 encoderHasActivity = false
                 encoderLastDelta = 0
@@ -640,6 +653,7 @@ struct ActivityItem: Identifiable {
         case "strip":
             stripValue = event["value"] as? Int ?? 0
             stripTouched = event["touched"] as? Bool ?? false
+            updateStripDisplay(event, key: "display", touched: stripTouched, value: stripValue)
             let mode = event["mode"] as? String ?? activeStripAssignment.mode
             let cc = event["cc"] as? Int ?? activeStripAssignment.cc
             log("Touch strip  ·  \(mode == "pitch_bend" ? "pitch bend" : "CC \(cc)")  ·  \(stripValue)")

@@ -18,6 +18,8 @@ check-app:
 	target/swift-checks/background
 	swiftc -parse-as-library macos/MikroAppBehavior.swift macos/MikroLoginItem.swift macos/MikroModel.swift scripts/check-assignments.swift -o target/swift-checks/assignments
 	target/swift-checks/assignments
+	swiftc -parse-as-library macos/MikroAppBehavior.swift macos/MikroLoginItem.swift macos/MikroModel.swift scripts/check-strip-display.swift -o target/swift-checks/strip-display
+	target/swift-checks/strip-display
 
 check-launch: app
 	swift scripts/check-launch.swift "dist/Mikro MK3 Lite.app"
