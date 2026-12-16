@@ -27,7 +27,9 @@ On macOS, the driver waits for USB events and commands without periodic device p
 ## Controls
 
 - **Pads:** velocity-sensitive notes, optional aftertouch, eight color palettes, and adjustable LED brightness. ⌘-click or ⇧-click to color or transpose several pads together.
+- **Pads as CC:** set any pad to send a CC instead of a note, with its own CC number and channel.
 - **Buttons:** individual CC assignments with press/release feedback.
+- **Press or Toggle:** CC pads and buttons send 127 while held (**Press**) or switch between 127 and 0 on each press (**Toggle**, lit bright when on and low when off). Panic, unplugging, and stopping the driver switch all toggles off.
 - **Knob:** relative or absolute CC, direction, step size, range, and separate press/touch mappings.
 - **Touch strip:** CC or 14-bit pitch bend.
 - **Button switching:** two assignments each for the knob and touch strip, toggled by a hardware button, including while the app runs in the background.

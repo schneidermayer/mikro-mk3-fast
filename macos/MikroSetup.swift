@@ -1,12 +1,56 @@
 import SwiftUI
 
+/// Press sends 127 while held; Toggle switches between 127 and 0 on each press.
+/// Drawn in SwiftUI: the Buttons page shows 39 of these, and 39 native
+/// segmented controls make that page heavier. nil selects neither (mixed).
+struct PressTogglePicker: View {
+    let toggle: Bool?
+    let label: String
+    let set: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            segment("Press", icon: "hand.tap", value: false)
+            segment("Toggle", icon: "power", value: true)
+        }
+        .padding(2).background(Studio.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .contain).accessibilityLabel(label)
+    }
+
+    private func segment(_ title: String, icon: String, value: Bool) -> some View {
+        let selected = toggle == value
+        return Button { set(value) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 9))
+                Text(title).font(.system(size: 10, weight: selected ? .semibold : .regular))
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 4)
+            .foregroundStyle(selected ? Studio.accent : Studio.muted)
+            .background(selected ? Studio.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 4))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// On/off state of a toggle, like its LED: filled when on.
+struct ToggleStateDot: View {
+    let on: Bool
+
+    var body: some View {
+        Image(systemName: on ? "circle.fill" : "circle").font(.system(size: 8)).foregroundStyle(on ? Studio.accent : Studio.muted)
+            .accessibilityLabel(on ? "On" : "Off")
+    }
+}
+
 struct MikroButtonsPage: View {
     @Bindable var model: MikroModel
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
-                HStack { label("39 BUTTON MAPPINGS"); Spacer(); Text("Press → 127  ·  Release → 0").font(.system(size: 11)).foregroundStyle(Studio.muted) }
+                HStack { label("39 BUTTON MAPPINGS"); Spacer(); Text("Press: 127 while held  ·  Toggle: each press switches 127 / 0").font(.system(size: 11)).foregroundStyle(Studio.muted) }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                     ForEach(0..<39) { index in
                         VStack(alignment: .leading, spacing: 13) {
@@ -24,6 +68,12 @@ struct MikroButtonsPage: View {
                                     Text("CC").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(Studio.muted)
                                     Spacer()
                                     MIDIIntegerField(value: Binding(get: { model.settings.button_ccs[index] }, set: { model.settings.button_ccs[index] = $0 }), range: 0...127, label: "\(MikroModel.buttonNames[index]) MIDI CC")
+                                }
+                                HStack(spacing: 6) {
+                                    PressTogglePicker(toggle: model.settings.button_toggles[index], label: "\(MikroModel.buttonNames[index]) mode") {
+                                        model.settings.button_toggles[index] = $0
+                                    }
+                                    if model.settings.button_toggles[index] { ToggleStateDot(on: model.toggledButtons.contains(index)) }
                                 }
                             }
                         }.padding(12).background(model.activeButtons.contains(index) ? Studio.accent.opacity(0.10) : Studio.surface, in: RoundedRectangle(cornerRadius: 9))

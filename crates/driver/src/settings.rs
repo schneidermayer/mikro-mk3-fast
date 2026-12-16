@@ -98,6 +98,14 @@ pub(crate) struct Settings {
     pub touch_strip_switch_button: Option<u8>,
     pub touch_strip_alternate: StripAssignment,
     pub poly_aftertouch: bool,
+    /// "note" (default) or "cc" per pad, in the same order as `notemaps`.
+    pub pad_modes: Vec<String>,
+    pub pad_ccs: Vec<u8>,
+    pub pad_cc_channels: Vec<u8>,
+    /// CC pads with a toggle switch between 127 and 0 on each press.
+    pub pad_cc_toggles: Vec<bool>,
+    /// Buttons that switch between 127 and 0 on each press instead of press/release.
+    pub button_toggles: Vec<bool>,
 }
 
 impl Default for Settings {
@@ -128,6 +136,14 @@ impl Default for Settings {
             touch_strip_switch_button: None,
             touch_strip_alternate: StripAssignment::default(),
             poly_aftertouch: false,
+            pad_modes: vec!["note".into(); 16],
+            // CC 102–117 are undefined in the MIDI spec; pad 1 (bottom left) is 102.
+            pad_ccs: vec![
+                114, 115, 116, 117, 110, 111, 112, 113, 106, 107, 108, 109, 102, 103, 104, 105,
+            ],
+            pad_cc_channels: vec![1; 16],
+            pad_cc_toggles: vec![false; 16],
+            button_toggles: vec![false; 41],
         }
     }
 }
@@ -159,6 +175,18 @@ impl Settings {
         ]
     }
 
+    pub(crate) fn pad_is_cc(&self, pad: usize) -> bool {
+        self.pad_modes[pad] == "cc"
+    }
+
+    pub(crate) fn pad_is_toggle(&self, pad: usize) -> bool {
+        self.pad_is_cc(pad) && self.pad_cc_toggles[pad]
+    }
+
+    pub(crate) fn button_is_toggle(&self, button: usize) -> bool {
+        self.button_toggles[button] && !self.is_switch_button(button)
+    }
+
     pub(crate) fn is_switch_button(&self, button: usize) -> bool {
         self.encoder_switch_button == Some(button as u8)
             || self.touch_strip_switch_button == Some(button as u8)
@@ -178,6 +206,8 @@ impl Settings {
             ("notemaps", &self.notemaps, 16, 127),
             ("pad_colors", &self.pad_colors, 16, 17),
             ("button_ccs", &self.button_ccs, 41, 127),
+            ("pad_ccs", &self.pad_ccs, 16, 127),
+            ("pad_cc_channels", &self.pad_cc_channels, 16, 16),
         ] {
             if values.len() != length {
                 return Err(format!("{name} must contain exactly {length} values"));
@@ -185,6 +215,22 @@ impl Settings {
             if values.iter().any(|value| *value > max) {
                 return Err(format!("{name} values must be between 0 and {max}"));
             }
+        }
+        if self.pad_cc_toggles.len() != 16 || self.button_toggles.len() != 41 {
+            return Err(
+                "pad_cc_toggles must contain 16 values and button_toggles 41 values".into(),
+            );
+        }
+        if self.pad_cc_channels.contains(&0) {
+            return Err("pad_cc_channels values must be between 1 and 16".into());
+        }
+        if self.pad_modes.len() != 16
+            || self
+                .pad_modes
+                .iter()
+                .any(|mode| !matches!(mode.as_str(), "note" | "cc"))
+        {
+            return Err("pad_modes must contain 16 values of 'note' or 'cc'".into());
         }
         if !(1..=16).contains(&self.midi_channel) {
             return Err("midi_channel must be between 1 and 16".into());
@@ -318,6 +364,72 @@ mod tests {
                 "accepted {source}"
             );
         }
+    }
+
+    #[test]
+    fn legacy_presets_keep_note_pads_and_no_toggles() {
+        let legacy: Settings = serde_json::from_str(
+            r#"{"notemaps":[60,61,62,63,56,57,58,59,52,53,54,55,48,49,50,51]}"#,
+        )
+        .unwrap();
+        legacy.validate().unwrap();
+        assert!(legacy.pad_modes.iter().all(|mode| mode == "note"));
+        assert!((0..16).all(|pad| !legacy.pad_is_cc(pad)));
+        assert_eq!(legacy.pad_cc_channels, vec![1; 16]);
+        assert_eq!(legacy.pad_cc_toggles, vec![false; 16]);
+        assert_eq!(legacy.button_toggles, vec![false; 41]);
+        // Pad 1 is bottom left (index 12) and gets the first undefined CC.
+        assert_eq!(legacy.pad_ccs[12], 102);
+        assert_eq!(legacy.pad_ccs[3], 117);
+
+        let mut settings = Settings::default();
+        settings.pad_modes[0] = "cc".into();
+        settings.pad_ccs[0] = 20;
+        settings.pad_cc_channels[0] = 10;
+        settings.pad_cc_toggles[0] = true;
+        settings.button_toggles[22] = true;
+        settings.validate().unwrap();
+        assert!(settings.pad_is_toggle(0) && settings.button_is_toggle(22));
+        assert_eq!(
+            serde_json::from_str::<Settings>(&serde_json::to_string(&settings).unwrap()).unwrap(),
+            settings
+        );
+        let toml = "pad_modes = ['cc','note','note','note','note','note','note','note','note','note','note','note','note','note','note','note']";
+        let parsed = Settings::from_config(
+            Config::builder()
+                .add_source(File::from_str(toml, FileFormat::Toml))
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(parsed.pad_is_cc(0));
+    }
+
+    #[test]
+    fn pad_modes_and_toggles_reject_invalid_values() {
+        for (key, value) in [
+            ("pad_modes", serde_json::json!(vec!["note"; 15])),
+            ("pad_modes", serde_json::json!(vec!["velocity"; 16])),
+            ("pad_ccs", serde_json::json!(vec![1; 15])),
+            ("pad_ccs", serde_json::json!(vec![128; 16])),
+            ("pad_cc_channels", serde_json::json!(vec![0; 16])),
+            ("pad_cc_channels", serde_json::json!(vec![17; 16])),
+            ("pad_cc_channels", serde_json::json!(vec![1; 17])),
+            ("pad_cc_toggles", serde_json::json!(vec![true; 15])),
+            ("button_toggles", serde_json::json!(vec![false; 39])),
+        ] {
+            let mut json = serde_json::json!({});
+            json[key] = value;
+            assert!(
+                serde_json::from_value::<Settings>(json.clone())
+                    .unwrap()
+                    .validate()
+                    .is_err(),
+                "accepted {json}"
+            );
+        }
+        assert!(serde_json::from_str::<Settings>(r#"{"pad_cc_channels":[-1]}"#).is_err());
+        assert!(serde_json::from_str::<Settings>(r#"{"button_toggles":[1]}"#).is_err());
     }
 
     #[test]

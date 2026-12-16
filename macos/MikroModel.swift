@@ -90,6 +90,12 @@ struct MikroSettings: Codable, Equatable {
     var touch_strip_switch_button: Int?
     var touch_strip_alternate = StripAssignment()
     var poly_aftertouch = false
+    var pad_modes = Array(repeating: "note", count: 16)
+    // CC 102–117 are undefined in the MIDI spec; pad 1 (bottom left) is 102.
+    var pad_ccs = [114, 115, 116, 117, 110, 111, 112, 113, 106, 107, 108, 109, 102, 103, 104, 105]
+    var pad_cc_channels = Array(repeating: 1, count: 16)
+    var pad_cc_toggles = Array(repeating: false, count: 16)
+    var button_toggles = Array(repeating: false, count: 41)
     var client_name = "Mikro MIDI"
     var port_name = "Mikro MIDI"
 
@@ -98,6 +104,7 @@ struct MikroSettings: Codable, Equatable {
         case encoder_cc, encoder_mode, encoder_step, encoder_invert, encoder_relative_format, encoder_min, encoder_max, encoder_initial
         case encoder_switch_button, encoder_alternate, touch_strip_switch_button, touch_strip_alternate
         case touch_strip_cc, touch_strip_mode, poly_aftertouch, client_name, port_name
+        case pad_modes, pad_ccs, pad_cc_channels, pad_cc_toggles, button_toggles
     }
 
     init() { }
@@ -126,9 +133,17 @@ struct MikroSettings: Codable, Equatable {
         touch_strip_switch_button = try c.decodeIfPresent(Int.self, forKey: .touch_strip_switch_button)
         touch_strip_alternate = try c.decodeIfPresent(StripAssignment.self, forKey: .touch_strip_alternate) ?? touch_strip_alternate
         poly_aftertouch = try c.decodeIfPresent(Bool.self, forKey: .poly_aftertouch) ?? poly_aftertouch
+        pad_modes = try c.decodeIfPresent([String].self, forKey: .pad_modes) ?? pad_modes
+        pad_ccs = try c.decodeIfPresent([Int].self, forKey: .pad_ccs) ?? pad_ccs
+        pad_cc_channels = try c.decodeIfPresent([Int].self, forKey: .pad_cc_channels) ?? pad_cc_channels
+        pad_cc_toggles = try c.decodeIfPresent([Bool].self, forKey: .pad_cc_toggles) ?? pad_cc_toggles
+        button_toggles = try c.decodeIfPresent([Bool].self, forKey: .button_toggles) ?? button_toggles
         client_name = try c.decodeIfPresent(String.self, forKey: .client_name) ?? client_name
         port_name = try c.decodeIfPresent(String.self, forKey: .port_name) ?? port_name
     }
+
+    func padIsCC(_ index: Int) -> Bool { pad_modes[index] == "cc" }
+    func padIsToggle(_ index: Int) -> Bool { padIsCC(index) && pad_cc_toggles[index] }
 
     func encoderAssignment(alternate: Bool) -> EncoderAssignment {
         alternate ? encoder_alternate : EncoderAssignment(cc: encoder_cc, mode: encoder_mode, step: encoder_step, invert: encoder_invert, relative_format: encoder_relative_format, min: encoder_min, max: encoder_max, initial: encoder_initial)
@@ -173,6 +188,11 @@ struct MikroSettings: Codable, Equatable {
               notemaps.allSatisfy({ (0...127).contains($0) }),
               pad_colors.allSatisfy({ (0...17).contains($0) }),
               button_ccs.allSatisfy({ (0...127).contains($0) }),
+              pad_modes.count == 16, pad_ccs.count == 16, pad_cc_channels.count == 16,
+              pad_cc_toggles.count == 16, button_toggles.count == 41,
+              pad_modes.allSatisfy({ ["note", "cc"].contains($0) }),
+              pad_ccs.allSatisfy({ (0...127).contains($0) }),
+              pad_cc_channels.allSatisfy({ (1...16).contains($0) }),
               (0...3).contains(pad_idle_brightness), (0...3).contains(pad_active_brightness),
               (1...16).contains(midi_channel), (0...127).contains(encoder_cc),
               (0...127).contains(touch_strip_cc), ["relative", "absolute"].contains(encoder_mode),
@@ -260,6 +280,9 @@ struct ActivityItem: Identifiable {
     var statusMessage = "Ready when you are"
     var activePads = Set<Int>()
     var activeButtons = Set<Int>()
+    /// Latched toggles that are on: physical pad numbers and button indices.
+    var toggledPads = Set<Int>()
+    var toggledButtons = Set<Int>()
     var velocities: [Int: Int] = [:]
     var activity: [ActivityItem] = []
     var encoderAlternate = false
@@ -367,6 +390,43 @@ struct ActivityItem: Identifiable {
         var colors = settings.pad_colors
         for index in selectedPads { colors[index] = code }
         settings.pad_colors = colors
+    }
+
+    /// "note", "cc", or nil when the selection mixes both.
+    var selectedPadMode: String? {
+        let modes = Set(selectedPads.map { settings.pad_modes[$0] })
+        return modes.count == 1 ? modes.first : nil
+    }
+
+    func setSelectionMode(_ mode: String) {
+        guard ["note", "cc"].contains(mode), !selectedPads.isEmpty else { return }
+        var next = settings
+        for index in selectedPads where next.pad_modes[index] != mode {
+            next.pad_modes[index] = mode
+            // A pad switched to CC starts on the shared channel, so it lands
+            // where the pad's notes went until the user picks another one.
+            if mode == "cc" { next.pad_cc_channels[index] = next.midi_channel }
+        }
+        settings = next
+    }
+
+    /// Whether every selected CC pad toggles; nil when mixed or no CC pad is selected.
+    var selectedPadToggle: Bool? {
+        let toggles = Set(selectedPads.filter(settings.padIsCC).map { settings.pad_cc_toggles[$0] })
+        return toggles.count == 1 ? toggles.first : nil
+    }
+
+    func setSelectionToggle(_ toggle: Bool) {
+        var next = settings
+        for index in selectedPads where next.padIsCC(index) { next.pad_cc_toggles[index] = toggle }
+        settings = next
+    }
+
+    func setSelectionCCChannel(_ channel: Int) {
+        guard (1...16).contains(channel) else { return }
+        var next = settings
+        for index in selectedPads where next.padIsCC(index) { next.pad_cc_channels[index] = channel }
+        settings = next
     }
 
     func transposeSelection(_ semitones: Int) {
@@ -500,6 +560,9 @@ struct ActivityItem: Identifiable {
     private func clearInputFeedback() {
         activePads.removeAll()
         activeButtons.removeAll()
+        // The driver switches toggles off on Panic and disconnect; snapshots restore them.
+        toggledPads.removeAll()
+        toggledButtons.removeAll()
         velocities.removeAll()
         encoderHasActivity = false
         encoderLastDelta = 0
@@ -587,6 +650,12 @@ struct ActivityItem: Identifiable {
             clearInputFeedback()
             activePads = Set(heldPads.indices.filter { heldPads[$0] }.map(Self.physicalPad))
             activeButtons = Set(heldButtons.indices.filter { heldButtons[$0] })
+            if let pads = event["toggled_pads"] as? [Bool], pads.count == 16 {
+                toggledPads = Set(pads.indices.filter { pads[$0] }.map(Self.physicalPad))
+            }
+            if let buttons = event["toggled_buttons"] as? [Bool], buttons.count == 41 {
+                toggledButtons = Set(buttons.indices.filter { buttons[$0] })
+            }
             encoderAlternate = event["encoder_alternate"] as? Bool ?? false
             touchStripAlternate = event["touch_strip_alternate"] as? Bool ?? false
             encoderValue = currentEncoder
@@ -625,12 +694,23 @@ struct ActivityItem: Identifiable {
                 activePads.insert(pad); velocities[pad] = velocity
             }
             else { activePads.remove(pad) }
-            if pressed { log("Pad \(pad)  ·  \(Self.noteName(event["note"] as? Int ?? settings.notemaps[Self.gridIndex(pad)]))  ·  velocity \(velocity)") }
+            let toggled = event["toggled"] as? Bool
+            if let toggled { if toggled { toggledPads.insert(pad) } else { toggledPads.remove(pad) } }
+            if pressed {
+                if event["mode"] as? String == "cc" {
+                    let index = Self.gridIndex(pad)
+                    log("Pad \(pad)  ·  CC \(event["cc"] as? Int ?? settings.pad_ccs[index])  ·  channel \(event["channel"] as? Int ?? settings.pad_cc_channels[index])\(toggled.map { $0 ? "  ·  on" : "  ·  off" } ?? "")")
+                } else {
+                    log("Pad \(pad)  ·  \(Self.noteName(event["note"] as? Int ?? settings.notemaps[Self.gridIndex(pad)]))  ·  velocity \(velocity)")
+                }
+            }
         case "button":
             guard let button = event["button"] as? Int, (0..<41).contains(button) else { return }
             let pressed = event["pressed"] as? Bool ?? false
             if pressed { activeButtons.insert(button) } else { activeButtons.remove(button) }
-            if pressed && assignmentSwitchLabel(for: button) == nil { log("\(Self.buttonNames[button])  ·  CC \(event["cc"] as? Int ?? settings.button_ccs[button])") }
+            let toggled = event["toggled"] as? Bool
+            if let toggled { if toggled { toggledButtons.insert(button) } else { toggledButtons.remove(button) } }
+            if pressed && assignmentSwitchLabel(for: button) == nil { log("\(Self.buttonNames[button])  ·  CC \(event["cc"] as? Int ?? settings.button_ccs[button])\(toggled.map { $0 ? "  ·  on" : "  ·  off" } ?? "")") }
         case "encoder":
             encoderValue = event["value"] as? Int ?? encoderValue
             encoderLastDelta = event["delta"] as? Int ?? 0

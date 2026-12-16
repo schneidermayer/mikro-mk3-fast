@@ -37,21 +37,28 @@ struct MikroPadsPage: View {
         let number = MikroModel.physicalPad(index)
         let tint = Studio.palette[model.settings.pad_colors[index]]
         let selected = model.selectedPads.contains(index)
-        let pressed = model.activePads.contains(number)
+        let toggledOn = model.settings.padIsToggle(index) && model.toggledPads.contains(number)
+        let pressed = model.activePads.contains(number) || toggledOn
         let glowing = model.glowEnabled && pressed
         return Button { model.selectPad(index, modifiers: NSEvent.modifierFlags) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text(String(format: "%02d", number)).font(.system(size: 11, weight: .medium, design: .monospaced))
                     Spacer()
+                    if model.settings.padIsToggle(index) { Image(systemName: "power").font(.system(size: 8, weight: .semibold)).opacity(toggledOn ? 1 : 0.45).accessibilityLabel(toggledOn ? "Toggle on" : "Toggle off") }
                     if pressed { Circle().fill(tint).frame(width: 6, height: 6) }
                     else if selected { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
                 }.foregroundStyle(tint.opacity(0.9))
                 Spacer(minLength: 4)
-                Text(MikroModel.noteName(model.settings.notemaps[index])).font(.system(size: 20, weight: .semibold)).tracking(-0.5)
+                Text(model.settings.padIsCC(index) ? "CC \(model.settings.pad_ccs[index])" : MikroModel.noteName(model.settings.notemaps[index])).font(.system(size: 20, weight: .semibold)).tracking(-0.5)
                 HStack(spacing: 3) {
-                    Text("NOTE")
-                    Text(String(model.settings.notemaps[index]))
+                    if model.settings.padIsCC(index) {
+                        Text("CH")
+                        Text(String(model.settings.pad_cc_channels[index]))
+                    } else {
+                        Text("NOTE")
+                        Text(String(model.settings.notemaps[index]))
+                    }
                 }.font(.system(size: 8, weight: .medium, design: .monospaced)).tracking(0.8).foregroundStyle(tint.opacity(0.65)).padding(.top, 4)
             }
             .foregroundStyle(tint)
@@ -64,7 +71,9 @@ struct MikroPadsPage: View {
             .shadow(color: tint.opacity(glowing ? 0.5 : selected ? 0.06 : 0), radius: glowing ? 19 : 9)
             .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: glowing ? 0.06 : 0.3), value: glowing)
-        }.buttonStyle(.plain).accessibilityLabel("Pad \(number), \(MikroModel.noteName(model.settings.notemaps[index])), MIDI note \(model.settings.notemaps[index])")
+        }.buttonStyle(.plain).accessibilityLabel(model.settings.padIsCC(index)
+            ? "Pad \(number), MIDI CC \(model.settings.pad_ccs[index]), channel \(model.settings.pad_cc_channels[index])"
+            : "Pad \(number), \(MikroModel.noteName(model.settings.notemaps[index])), MIDI note \(model.settings.notemaps[index])")
     }
 
     private var themePicker: some View {
@@ -108,11 +117,38 @@ struct MikroPadsPage: View {
                     .frame(width: 49, height: 49)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(model.selectionTitle).font(.system(size: 19, weight: .semibold))
-                    Text(model.selectedPads.count > 1 ? "Group editing" : "Note on / note off").font(.system(size: 10)).foregroundStyle(Studio.muted)
+                    Text(model.selectedPads.count > 1 ? "Group editing" : model.selectedPadMode == "cc" ? "CC 127 on press / 0 on release" : "Note on / note off").font(.system(size: 10)).foregroundStyle(Studio.muted)
                 }
             }
             separator
-            if model.selectedPads.count == 1 {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack { label("PAD SENDS"); Spacer(); if model.selectedPadMode == nil && !model.selectedPads.isEmpty { Text("Mixed").font(.system(size: 10)).foregroundStyle(Studio.muted) } }
+                Picker("Pad sends", selection: Binding(get: { model.selectedPadMode ?? "" }, set: { model.setSelectionMode($0) })) {
+                    Text("Note").tag("note")
+                    Text("CC").tag("cc")
+                }.pickerStyle(.segmented).labelsHidden().disabled(model.selectedPads.isEmpty)
+            }
+            if model.selectedPadMode == "cc" {
+              VStack(alignment: .leading, spacing: 11) {
+                if model.selectedPads.count == 1 {
+                    HStack {
+                        Text("CC").font(.system(size: 12))
+                        Spacer()
+                        MIDIIntegerField(value: Binding(get: { model.settings.pad_ccs[model.selectedPad] }, set: { model.settings.pad_ccs[model.selectedPad] = $0 }), range: 0...127, label: "Pad \(model.selectedPhysicalPad) MIDI CC")
+                    }.padding(12).background(Studio.inset, in: RoundedRectangle(cornerRadius: 9))
+                }
+                HStack {
+                    Text("Channel").font(.system(size: 12))
+                    Spacer()
+                    MIDIIntegerField(value: Binding(get: { model.settings.pad_cc_channels[model.selectedPad] }, set: { model.setSelectionCCChannel($0) }), range: 1...16, label: "Pad CC channel")
+                }.padding(12).background(Studio.inset, in: RoundedRectangle(cornerRadius: 9))
+                PressTogglePicker(toggle: model.selectedPadToggle, label: "Pad CC mode") { model.setSelectionToggle($0) }
+                HStack(spacing: 6) {
+                    Image(systemName: model.selectedPadToggle == true ? "power" : "hand.tap")
+                    Text(model.selectedPadToggle == true ? "Each press: on (127) / off (0)" : model.selectedPadToggle == false ? "127 while held, 0 on release" : "Mixed")
+                }.font(.system(size: 10)).foregroundStyle(Studio.muted)
+              }
+            } else if model.selectedPads.count == 1 {
               VStack(alignment: .leading, spacing: 11) {
                 label("MIDI NOTE")
                 HStack {

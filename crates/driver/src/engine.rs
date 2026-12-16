@@ -22,12 +22,18 @@ pub(crate) enum Event {
         velocity: u8,
         note: u8,
         channel: u8,
+        mode: &'static str,
+        cc: Option<u8>,
+        /// On/off state of a toggle CC pad, if it is one.
+        toggled: Option<bool>,
     },
     Button {
         button: usize,
         pressed: bool,
         cc: u8,
         value: u8,
+        /// On/off state of a toggle button, if it is one.
+        toggled: Option<bool>,
     },
     Encoder {
         value: u8,
@@ -55,6 +61,8 @@ pub(crate) enum Event {
         touch_strip_alternate: bool,
         held_pads: [bool; 16],
         held_buttons: Vec<bool>,
+        toggled_pads: [bool; 16],
+        toggled_buttons: Vec<bool>,
         encoder_value: u8,
         strip_value: u8,
         strip_touched: bool,
@@ -77,6 +85,9 @@ pub(crate) struct Engine {
     // Physical edges survive Panic/configure, which clear MIDI feedback.
     physical_buttons: [bool; 41],
     button_midi_active: [bool; 41],
+    // Toggles survive configure (unless their mapping changes) but not Panic.
+    pad_toggled: [bool; 16],
+    button_toggled: [bool; 41],
     encoder_assignments: [EncoderAssignment; 2],
     strip_assignments: [StripAssignment; 2],
     encoder_alternate: bool,
@@ -106,6 +117,8 @@ impl Engine {
             held_buttons: [false; 41],
             physical_buttons: [false; 41],
             button_midi_active: [false; 41],
+            pad_toggled: [false; 16],
+            button_toggled: [false; 41],
             encoder_assignments,
             strip_assignments,
             encoder_alternate: false,
@@ -134,6 +147,8 @@ impl Engine {
             touch_strip_alternate: self.touch_strip_alternate,
             held_pads: self.held_pads,
             held_buttons: self.held_buttons.to_vec(),
+            toggled_pads: self.pad_toggled,
+            toggled_buttons: self.button_toggled.to_vec(),
             encoder_value: self.encoder_value,
             strip_value: self.strip_value,
             strip_touched: self.strip_raw != 0,
@@ -148,6 +163,7 @@ impl Engine {
                 for pad in pads {
                     let velocity = ((pad.value >> 5).min(127) as u8).max(u8::from(pad.value > 0));
                     let note = self.settings.notemaps[pad.index];
+                    let is_cc = self.settings.pad_is_cc(pad.index);
                     let held = &mut self.held_pads[pad.index];
                     let pressed = match pad.event {
                         PadEventType::NoteOn | PadEventType::PressOn if velocity > 0 => Some(true),
@@ -160,22 +176,26 @@ impl Engine {
                         }
                         *held = pressed;
                         effects.lights_changed = true;
-                        effects.midi.push([
-                            (if pressed { 0x90 } else { 0x80 }) | channel,
-                            note,
-                            velocity,
-                        ]);
+                        if self.settings.pad_is_toggle(pad.index) {
+                            // A press switches the toggle; a release sends nothing.
+                            if pressed {
+                                let on = !self.pad_toggled[pad.index];
+                                self.pad_toggled[pad.index] = on;
+                                effects.midi.push(self.pad_message(pad.index, on, 0));
+                            }
+                        } else {
+                            effects
+                                .midi
+                                .push(self.pad_message(pad.index, pressed, velocity));
+                        }
                         if self.observing {
-                            effects.events.push(Event::Pad {
-                                pad: physical_pad(pad.index),
-                                pressed,
-                                velocity,
-                                note,
-                                channel: self.settings.midi_channel,
-                            });
+                            effects
+                                .events
+                                .push(self.pad_event(pad.index, pressed, velocity));
                         }
                     } else if matches!(pad.event, PadEventType::Aftertouch)
                         && *held
+                        && !is_cc
                         && self.settings.poly_aftertouch
                     {
                         effects.midi.push([0xa0 | channel, note, velocity]);
@@ -210,8 +230,18 @@ impl Engine {
                     }
                     self.held_buttons[button] = pressed;
                     let cc = self.settings.button_ccs[button];
-                    let value = if pressed { 127 } else { 0 };
-                    if (!self.settings.is_switch_button(button) && pressed)
+                    let mut value = if pressed { 127 } else { 0 };
+                    let toggle = self.settings.button_is_toggle(button);
+                    if toggle {
+                        if pressed {
+                            let on = !self.button_toggled[button];
+                            self.button_toggled[button] = on;
+                            value = if on { 127 } else { 0 };
+                            effects.midi.push([0xb0 | channel, cc, value]);
+                        } else {
+                            value = if self.button_toggled[button] { 127 } else { 0 };
+                        }
+                    } else if (!self.settings.is_switch_button(button) && pressed)
                         || (!pressed && self.button_midi_active[button])
                     {
                         effects.midi.push([0xb0 | channel, cc, value]);
@@ -223,6 +253,7 @@ impl Engine {
                             pressed,
                             cc,
                             value,
+                            toggled: toggle.then_some(self.button_toggled[button]),
                         });
                     }
                     effects.lights_changed = true;
@@ -305,11 +336,50 @@ impl Engine {
             }
         }
         for message in &effects.midi {
-            if message[0] & 0xf0 == 0xb0 && message[1] == 64 {
+            // Only the shared channel's sustain needs cleanup: pad CCs release themselves.
+            if message[0] == 0xb0 | channel && message[1] == 64 {
                 self.sustain_active = message[2] >= 64;
             }
         }
         effects
+    }
+
+    /// Note pads send note on/off with velocity; CC pads send 127/0 on their own channel.
+    fn pad_message(&self, index: usize, pressed: bool, velocity: u8) -> [u8; 3] {
+        if self.settings.pad_is_cc(index) {
+            [
+                0xb0 | (self.settings.pad_cc_channels[index] - 1),
+                self.settings.pad_ccs[index],
+                if pressed { 127 } else { 0 },
+            ]
+        } else {
+            [
+                (if pressed { 0x90 } else { 0x80 }) | (self.settings.midi_channel - 1),
+                self.settings.notemaps[index],
+                velocity,
+            ]
+        }
+    }
+
+    fn pad_event(&self, index: usize, pressed: bool, velocity: u8) -> Event {
+        let is_cc = self.settings.pad_is_cc(index);
+        Event::Pad {
+            pad: physical_pad(index),
+            pressed,
+            velocity,
+            note: self.settings.notemaps[index],
+            channel: if is_cc {
+                self.settings.pad_cc_channels[index]
+            } else {
+                self.settings.midi_channel
+            },
+            mode: if is_cc { "cc" } else { "note" },
+            cc: is_cc.then(|| self.settings.pad_ccs[index]),
+            toggled: self
+                .settings
+                .pad_is_toggle(index)
+                .then_some(self.pad_toggled[index]),
+        }
     }
 
     fn assignment_event(&self, strip_touched: bool) -> Event {
@@ -351,6 +421,9 @@ impl Engine {
 
     pub(crate) fn configure(&mut self, settings: Settings) -> Effects {
         let mapping_changed = self.settings.notemaps != settings.notemaps
+            || self.settings.pad_modes != settings.pad_modes
+            || self.settings.pad_ccs != settings.pad_ccs
+            || self.settings.pad_cc_channels != settings.pad_cc_channels
             || self.settings.midi_channel != settings.midi_channel
             || self.settings.button_ccs != settings.button_ccs;
         let mut effects = if mapping_changed {
@@ -358,6 +431,7 @@ impl Engine {
         } else {
             Effects::default()
         };
+        self.release_changed_toggles(&settings, &mut effects);
         let encoder_assignments = settings.encoder_assignments();
         let strip_assignments = settings.strip_assignments();
         let encoder_selector_changed =
@@ -431,26 +505,60 @@ impl Engine {
         effects
     }
 
+    /// Switch off toggles whose output or toggle option changes, using the old
+    /// mapping, so no CC is left on where the DAW can no longer reach it.
+    fn release_changed_toggles(&mut self, next: &Settings, effects: &mut Effects) {
+        let old = &self.settings;
+        for index in 0..16 {
+            if self.pad_toggled[index]
+                && (!next.pad_is_toggle(index)
+                    || old.pad_ccs[index] != next.pad_ccs[index]
+                    || old.pad_cc_channels[index] != next.pad_cc_channels[index])
+            {
+                effects.midi.push(self.pad_message(index, false, 0));
+                self.pad_toggled[index] = false;
+            }
+        }
+        for button in 0..41 {
+            if self.button_toggled[button]
+                && (!next.button_is_toggle(button)
+                    || old.button_ccs[button] != next.button_ccs[button]
+                    || old.midi_channel != next.midi_channel)
+            {
+                effects
+                    .midi
+                    .push([0xb0 | (old.midi_channel - 1), old.button_ccs[button], 0]);
+                self.button_toggled[button] = false;
+            }
+        }
+    }
+
+    fn toggle_holds_sustain(&self) -> bool {
+        let settings = &self.settings;
+        (0..41).any(|button| self.button_toggled[button] && settings.button_ccs[button] == 64)
+            || (0..16).any(|pad| {
+                self.pad_toggled[pad]
+                    && settings.pad_ccs[pad] == 64
+                    && settings.pad_cc_channels[pad] == settings.midi_channel
+            })
+    }
+
     pub(crate) fn release_all(&mut self) -> Effects {
         let mut effects = Effects {
             lights_changed: true,
             ..Effects::default()
         };
         let channel = self.settings.midi_channel - 1;
-        for (index, held) in self.held_pads.iter_mut().enumerate() {
-            if *held {
-                let note = self.settings.notemaps[index];
-                effects.midi.push([0x80 | channel, note, 0]);
-                if self.observing {
-                    effects.events.push(Event::Pad {
-                        pad: physical_pad(index),
-                        pressed: false,
-                        velocity: 0,
-                        note,
-                        channel: self.settings.midi_channel,
-                    });
+        for index in 0..16 {
+            if self.held_pads[index] {
+                // A toggle keeps its state when its pad is let go.
+                if !self.settings.pad_is_toggle(index) {
+                    effects.midi.push(self.pad_message(index, false, 0));
                 }
-                *held = false;
+                if self.observing {
+                    effects.events.push(self.pad_event(index, false, 0));
+                }
+                self.held_pads[index] = false;
             }
         }
         for (button, held) in self.held_buttons.iter_mut().enumerate() {
@@ -461,17 +569,20 @@ impl Engine {
                     self.button_midi_active[button] = false;
                 }
                 if self.observing {
+                    let toggled = self.button_toggled[button];
                     effects.events.push(Event::Button {
                         button,
                         pressed: false,
                         cc,
-                        value: 0,
+                        value: if toggled { 127 } else { 0 },
+                        toggled: self.settings.button_is_toggle(button).then_some(toggled),
                     });
                 }
                 *held = false;
             }
         }
-        if self.sustain_active {
+        // A sustain toggle that is on stays on until it is pressed again or Panic.
+        if self.sustain_active && !self.toggle_holds_sustain() {
             effects.midi.push([0xb0 | channel, 64, 0]);
             self.sustain_active = false;
         }
@@ -498,6 +609,19 @@ impl Engine {
     pub(crate) fn panic(&mut self) -> Effects {
         let mut effects = self.release_all();
         let channel = self.settings.midi_channel - 1;
+        // Panic, disconnect and stop switch every toggle off.
+        for index in 0..16 {
+            if std::mem::take(&mut self.pad_toggled[index]) {
+                effects.midi.push(self.pad_message(index, false, 0));
+            }
+        }
+        for button in 0..41 {
+            if std::mem::take(&mut self.button_toggled[button]) {
+                effects
+                    .midi
+                    .push([0xb0 | channel, self.settings.button_ccs[button], 0]);
+            }
+        }
         // CC123 alone can leave sound sustained by CC64 or a receiver's envelope.
         effects.midi.push([0xb0 | channel, 64, 0]);
         effects.midi.push([0xb0 | channel, 120, 0]);
@@ -509,7 +633,12 @@ impl Engine {
         for index in 0..16 {
             let color: PadColors = num::FromPrimitive::from_u8(self.settings.pad_colors[index])
                 .unwrap_or(PadColors::Off);
-            let brightness = if self.held_pads[index] {
+            let lit = if self.settings.pad_is_toggle(index) {
+                self.pad_toggled[index]
+            } else {
+                self.held_pads[index]
+            };
+            let brightness = if lit {
                 self.settings.pad_active_brightness
             } else {
                 self.settings.pad_idle_brightness
@@ -528,6 +657,18 @@ impl Engine {
             if let Some(button) = num::FromPrimitive::from_usize(index) {
                 let button: Buttons = button;
                 if lights.button_has_light(button) {
+                    // A toggle always shows its state: bright when on, low when off.
+                    if self.settings.button_is_toggle(index) {
+                        lights.set_button(
+                            button,
+                            if self.button_toggled[index] {
+                                Brightness::Bright
+                            } else {
+                                Brightness::Dim
+                            },
+                        );
+                        continue;
+                    }
                     let illuminated = if self.settings.is_switch_button(index) {
                         (self.settings.encoder_switch_button == Some(index as u8)
                             && self.encoder_alternate)
@@ -1394,6 +1535,269 @@ mod tests {
         engine.paint(&mut lights);
         assert_eq!(lights.get_pad(0), (PadColors::Red, Brightness::Bright));
         assert_eq!(lights.get_pad(1), (PadColors::Blue, Brightness::Dim));
+    }
+
+    fn cc_pad_settings() -> Settings {
+        let mut settings = Settings {
+            poly_aftertouch: true,
+            ..Settings::default()
+        };
+        // Physical pad 1 (bottom left) sends CC 20 on channel 10.
+        settings.pad_modes[12] = "cc".into();
+        settings.pad_ccs[12] = 20;
+        settings.pad_cc_channels[12] = 10;
+        settings
+    }
+
+    #[test]
+    fn cc_pads_send_127_and_0_on_their_channel_without_aftertouch() {
+        let mut engine = Engine::new(cc_pad_settings());
+        let press = engine.process(pad(12, PadEventType::NoteOn, 32));
+        assert_eq!(press.midi, vec![[0xb9, 20, 127]]);
+        assert!(matches!(
+            press.events[0],
+            Event::Pad {
+                pad: 1,
+                pressed: true,
+                channel: 10,
+                mode: "cc",
+                cc: Some(20),
+                ..
+            }
+        ));
+        assert!(
+            engine
+                .process(pad(12, PadEventType::Aftertouch, 4095))
+                .midi
+                .is_empty()
+        );
+        assert!(
+            engine
+                .process(pad(12, PadEventType::PressOn, 4095))
+                .midi
+                .is_empty()
+        );
+        assert_eq!(
+            engine.process(pad(12, PadEventType::NoteOff, 0)).midi,
+            vec![[0xb9, 20, 0]]
+        );
+        // Neighboring note pads are unchanged.
+        assert_eq!(
+            engine.process(pad(13, PadEventType::NoteOn, 2048)).midi,
+            vec![[0x90, 37, 64]]
+        );
+        let note_event = engine.process(pad(13, PadEventType::NoteOff, 0));
+        assert!(matches!(
+            note_event.events[0],
+            Event::Pad {
+                mode: "note",
+                cc: None,
+                channel: 1,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn held_cc_pads_are_released_by_panic_and_remapping() {
+        let mut engine = Engine::new(cc_pad_settings());
+        engine.process(pad(12, PadEventType::NoteOn, 2048));
+        engine.process(pad(13, PadEventType::NoteOn, 2048));
+        assert_eq!(
+            engine.panic().midi,
+            vec![
+                [0xb9, 20, 0],
+                [0x80, 37, 0],
+                [0xb0, 123, 0],
+                [0xb0, 64, 0],
+                [0xb0, 120, 0]
+            ]
+        );
+        engine.process(pad(12, PadEventType::NoteOn, 2048));
+        let mut settings = engine.settings.clone();
+        settings.pad_modes[12] = "note".into();
+        // The old CC is released with the old channel before the mode changes.
+        assert_eq!(
+            engine.configure(settings).midi,
+            vec![[0xb9, 20, 0], [0xb0, 123, 0]]
+        );
+        assert_eq!(
+            engine.process(pad(12, PadEventType::NoteOn, 2048)).midi,
+            vec![[0x90, 36, 64]]
+        );
+        let mut settings = engine.settings.clone();
+        settings.pad_cc_channels[0] = 2;
+        assert_eq!(
+            engine.configure(settings).midi,
+            vec![[0x80, 36, 0], [0xb0, 123, 0]]
+        );
+        let mut settings = engine.settings.clone();
+        settings.pad_colors[0] = 1;
+        assert!(engine.configure(settings).midi.is_empty());
+    }
+
+    #[test]
+    fn cc_pad_sustain_on_another_channel_is_not_tracked_as_shared_sustain() {
+        let mut settings = cc_pad_settings();
+        settings.pad_ccs[12] = 64;
+        let mut engine = Engine::new(settings);
+        engine.process(pad(12, PadEventType::NoteOn, 2048));
+        engine.process(pad(12, PadEventType::NoteOff, 0));
+        assert_eq!(engine.release_all().midi, vec![[0xb0, 123, 0]]);
+    }
+
+    #[test]
+    fn cc_pads_light_like_note_pads() {
+        let mut engine = Engine::new(cc_pad_settings());
+        engine.process(pad(12, PadEventType::NoteOn, 2048));
+        let mut lights = Lights::new();
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_pad(12).1, Brightness::Bright);
+        assert_eq!(lights.get_pad(13).1, Brightness::Dim);
+    }
+
+    fn toggle_settings() -> Settings {
+        let mut settings = cc_pad_settings();
+        settings.pad_cc_toggles[12] = true;
+        settings.button_toggles[22] = true; // Play, CC 42
+        settings
+    }
+
+    #[test]
+    fn toggle_cc_pads_latch_on_press_and_ignore_release() {
+        let mut engine = Engine::new(toggle_settings());
+        let mut lights = Lights::new();
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_pad(12).1, Brightness::Dim);
+        let on = engine.process(pad(12, PadEventType::NoteOn, 2048));
+        assert_eq!(on.midi, vec![[0xb9, 20, 127]]);
+        assert!(matches!(
+            on.events[0],
+            Event::Pad {
+                toggled: Some(true),
+                ..
+            }
+        ));
+        assert!(
+            engine
+                .process(pad(12, PadEventType::NoteOff, 0))
+                .midi
+                .is_empty()
+        );
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_pad(12).1, Brightness::Bright, "on stays bright");
+        assert_eq!(
+            engine.process(pad(12, PadEventType::NoteOn, 2048)).midi,
+            vec![[0xb9, 20, 0]]
+        );
+        engine.process(pad(12, PadEventType::NoteOff, 0));
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_pad(12).1, Brightness::Dim, "off goes low");
+        // Toggle only applies in CC mode; note pads ignore the flag.
+        let mut settings = engine.settings.clone();
+        settings.pad_cc_toggles[13] = true;
+        engine.configure(settings);
+        assert_eq!(
+            engine.process(pad(13, PadEventType::NoteOn, 2048)).midi,
+            vec![[0x90, 37, 64]]
+        );
+        assert_eq!(
+            engine.process(pad(13, PadEventType::NoteOff, 0)).midi,
+            vec![[0x80, 37, 0]]
+        );
+    }
+
+    #[test]
+    fn toggle_buttons_latch_and_always_show_their_state() {
+        let mut engine = Engine::new(toggle_settings());
+        let mut lights = Lights::new();
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Dim);
+        assert_eq!(lights.get_button(Buttons::Stop), Brightness::Off);
+        let press = engine.process(controls(&[22], 0, 0));
+        assert_eq!(press.midi, vec![[0xb0, 42, 127]]);
+        assert!(matches!(
+            press.events[0],
+            Event::Button {
+                toggled: Some(true),
+                value: 127,
+                ..
+            }
+        ));
+        assert!(engine.process(controls(&[], 0, 0)).midi.is_empty());
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Bright);
+        engine.process(controls(&[22], 0, 0));
+        assert_eq!(
+            engine.process(controls(&[], 0, 0)).midi,
+            Vec::<[u8; 3]>::new()
+        );
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_button(Buttons::Play), Brightness::Dim);
+        // Reserved buttons cannot toggle.
+        let mut engine = Engine::new(Settings {
+            encoder_switch_button: Some(22),
+            ..toggle_settings()
+        });
+        engine.process(controls(&[], 0, 0));
+        assert!(engine.process(controls(&[22], 0, 0)).midi.is_empty());
+        assert!(engine.settings.is_switch_button(22));
+    }
+
+    #[test]
+    fn panic_switches_toggles_off_and_remapping_releases_only_changed_ones() {
+        let mut engine = Engine::new(toggle_settings());
+        engine.process(pad(12, PadEventType::NoteOn, 2048));
+        engine.process(controls(&[22], 0, 0));
+        engine.process(controls(&[], 0, 0));
+        let snapshot = engine.snapshot();
+        assert!(matches!(
+            snapshot,
+            Event::Snapshot { toggled_pads, ref toggled_buttons, .. }
+                if toggled_pads[12] && toggled_buttons[22]
+        ));
+        // Unrelated edits keep the latch.
+        let mut settings = engine.settings.clone();
+        settings.pad_colors[0] = 1;
+        settings.notemaps[0] = 60;
+        let effects = engine.configure(settings);
+        assert!(!effects.midi.contains(&[0xb9, 20, 0]));
+        assert!(!effects.midi.contains(&[0xb0, 42, 0]));
+        // Changing a toggle's CC switches the old CC off first.
+        let mut settings = engine.settings.clone();
+        settings.button_ccs[22] = 50;
+        // CC 123 is the existing release for any changed mapping.
+        assert_eq!(
+            engine.configure(settings).midi,
+            vec![[0xb0, 123, 0], [0xb0, 42, 0]]
+        );
+        let mut settings = engine.settings.clone();
+        settings.pad_cc_toggles[12] = false;
+        assert_eq!(engine.configure(settings).midi, vec![[0xb9, 20, 0]]);
+
+        let mut engine = Engine::new(toggle_settings());
+        engine.process(pad(12, PadEventType::NoteOn, 2048));
+        engine.process(pad(12, PadEventType::NoteOff, 0));
+        engine.process(controls(&[22], 0, 0));
+        let panic = engine.panic().midi;
+        assert!(panic.contains(&[0xb9, 20, 0]) && panic.contains(&[0xb0, 42, 0]));
+        assert!(!panic.contains(&[0xb0, 42, 127]));
+        let mut lights = Lights::new();
+        engine.paint(&mut lights);
+        assert_eq!(lights.get_pad(12).1, Brightness::Dim);
+    }
+
+    #[test]
+    fn a_latched_sustain_toggle_survives_remapping_other_controls() {
+        let mut settings = toggle_settings();
+        settings.button_ccs[22] = 64;
+        let mut engine = Engine::new(settings);
+        engine.process(controls(&[22], 0, 0));
+        engine.process(controls(&[], 0, 0));
+        let mut settings = engine.settings.clone();
+        settings.notemaps[0] = 60;
+        assert!(!engine.configure(settings).midi.contains(&[0xb0, 64, 0]));
+        assert!(engine.panic().midi.contains(&[0xb0, 64, 0]));
     }
 
     #[test]

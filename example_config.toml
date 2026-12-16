@@ -13,3 +13,14 @@ touch_strip_cc = 9
 # touch_strip_switch_button = 3
 # encoder_alternate = { cc = 74, mode = "absolute", initial = 64 }
 # touch_strip_alternate = { cc = 1, mode = "cc" }
+
+# Optional: pads send CC instead of notes, per pad in the same order as notemaps.
+# pad_modes = ["note", "note", "note", "note", "note", "note", "note", "note",
+#              "note", "note", "note", "note", "cc", "note", "note", "note"]
+# pad_ccs = [114, 115, 116, 117, 110, 111, 112, 113, 106, 107, 108, 109, 102, 103, 104, 105]
+# pad_cc_channels = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+
+# Optional: Toggle mode for CC pads and buttons (each press switches 127/0).
+# pad_cc_toggles = [false, false, false, false, false, false, false, false,
+#                   false, false, false, false, true, false, false, false]
+# button_toggles has 41 values in the app's button order (Play = 22).
