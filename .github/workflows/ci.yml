@@ -23,7 +23,7 @@ jobs:
       - run: make app
       - uses: actions/upload-artifact@v4
         with:
-          name: Mikro-MK3-Lite-macOS-arm64
+          name: Mikro-MK3-Fast-macOS-arm64
           path: |
             dist/*.zip
             dist/*.sha256

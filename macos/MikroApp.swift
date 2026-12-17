@@ -16,6 +16,12 @@ enum Studio {
         0xA49ADD, 0xB397E8, 0xC697D3, 0xDA8CB5, 0xE996CB, 0xF1F0E7
     ].map(Color.init(hex:))
     static let colorNames = ["Off", "Red", "Orange", "Light orange", "Warm yellow", "Yellow", "Lime", "Green", "Mint", "Cyan", "Turquoise", "Blue", "Plum", "Violet", "Purple", "Magenta", "Fuchsia", "White"]
+    static var quitTitle: String {
+        if let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, !v.isEmpty {
+            return "Quit Mikro MK3 Fast \(v)"
+        }
+        return "Quit Mikro MK3 Fast"
+    }
 }
 
 extension Color {
@@ -60,7 +66,7 @@ extension Color {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        window.title = "Mikro MK3 Lite"
+        window.title = "Mikro MK3 Fast"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -68,7 +74,7 @@ extension Color {
         window.contentMinSize = NSSize(width: 1120, height: 750)
         window.contentView = NSHostingView(rootView: MikroWindow(model: model)
             .preferredColorScheme(.dark)
-            .alert("Mikro MK3 Lite", isPresented: Binding(get: { self.model.errorMessage != nil }, set: { if !$0 { self.model.errorMessage = nil } })) {
+            .alert("Mikro MK3 Fast", isPresented: Binding(get: { self.model.errorMessage != nil }, set: { if !$0 { self.model.errorMessage = nil } })) {
                 Button("OK", role: .cancel) { self.model.errorMessage = nil }
             } message: { Text(self.model.errorMessage ?? "") })
         window.center()
@@ -95,14 +101,17 @@ extension Color {
                 Button("App behavior…") { model.showSetup() }.keyboardShortcut(",")
                 Button("Run in background") { model.appBehavior.hideWindow() }
             }
+            CommandGroup(replacing: .appTermination) {
+                Button(Studio.quitTitle) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+            }
             CommandGroup(replacing: .help) {
-                Button("Mikro MK3 Lite Help") { model.showSetup() }
+                Button("Mikro MK3 Fast Help") { model.showSetup() }
             }
         }
         MenuBarExtra(isInserted: $behavior.showInMenuBar) {
             MikroMenuBarContent(model: model)
         } label: {
-            Image(systemName: "square.grid.3x3.fill").accessibilityLabel("Mikro MK3 Lite")
+            Image(systemName: "square.grid.3x3.fill").accessibilityLabel("Mikro MK3 Fast")
         }.menuBarExtraStyle(.menu)
     }
 }
@@ -165,7 +174,7 @@ struct MikroMenuBarContent: View {
         @Bindable var behavior = model.appBehavior
         Text("Maschine Mikro MK3 · \(model.stateTitle)")
         Divider()
-        Button("Show Mikro MK3 Lite") { model.appBehavior.showWindow() }
+        Button("Show Mikro MK3 Fast") { model.appBehavior.showWindow() }
         Button(model.hasProcess ? "Stop driver" : "Start driver", action: model.toggleDriver)
             .disabled(model.preview)
         Button("All notes off (Panic)") { model.panic() }.disabled(!model.hasProcess)
@@ -177,6 +186,6 @@ struct MikroMenuBarContent: View {
         }
         Button("Setup…") { model.showSetup() }
         Divider()
-        Button("Quit Mikro MK3 Lite") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+        Button(Studio.quitTitle) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
 }

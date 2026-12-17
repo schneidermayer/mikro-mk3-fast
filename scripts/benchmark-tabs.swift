@@ -6,7 +6,7 @@ import AppKit
 import ApplicationServices
 
 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.schneidermayer.mikro-midi").first else {
-    fputs("Open Mikro MK3 Lite before running this benchmark.\n", stderr)
+    fputs("Open Mikro MK3 Fast before running this benchmark.\n", stderr)
     exit(1)
 }
 let root = AXUIElementCreateApplication(app.processIdentifier)

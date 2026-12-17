@@ -129,7 +129,7 @@ struct MikroSettings: Codable, Equatable {
               !client_name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !port_name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !client_name.contains("\0"), !port_name.contains("\0")
-        else { throw NSError(domain: "Mikro MK3 Lite", code: 1, userInfo: [NSLocalizedDescriptionKey: "This preset has invalid MIDI mappings or colors."]) }
+        else { throw NSError(domain: "Mikro MK3 Fast", code: 1, userInfo: [NSLocalizedDescriptionKey: "This preset has invalid MIDI mappings or colors."]) }
         // Imported CLI presets must not rename the app’s live MIDI endpoint.
         var result = self
         result.client_name = "Mikro MIDI"
@@ -379,7 +379,7 @@ struct ActivityItem: Identifiable {
         persist()
         let backendURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/mikro-driver")
         guard FileManager.default.isExecutableFile(atPath: backendURL.path) else {
-            errorMessage = "The MIDI driver is missing from this app. Download the complete Mikro MK3 Lite app and try again."
+            errorMessage = "The MIDI driver is missing from this app. Download the complete Mikro MK3 Fast app and try again."
             return
         }
         let child = Process()
@@ -680,7 +680,7 @@ struct ActivityItem: Identifiable {
     func exportPreset() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "Mikro MK3 Lite Preset.json"
+        panel.nameFieldStringValue = "Mikro MK3 Fast Preset.json"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {

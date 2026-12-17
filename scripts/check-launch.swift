@@ -1,4 +1,4 @@
-// macOS GUI smoke check: swift scripts/check-launch.swift "dist/Mikro MK3 Lite.app"
+// macOS GUI smoke check: swift scripts/check-launch.swift "dist/Mikro MK3 Fast.app"
 // Uses a temporary, separately identified app in preview mode: no MIDI or login registration.
 import AppKit
 import ApplicationServices
@@ -75,9 +75,9 @@ func closeEditor(_ root: AXUIElement) throws {
     throw NSError(domain: "MikroLaunchChecks", code: 2, userInfo: [NSLocalizedDescriptionKey: "Quit did not terminate the app"])
 }
 
-let source = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "dist/Mikro MK3 Lite.app")
+let source = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "dist/Mikro MK3 Fast.app")
 let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("MikroLaunchChecks-\(UUID().uuidString)")
-let appURL = temporary.appendingPathComponent("Mikro MK3 Lite Launch Checks.app")
+let appURL = temporary.appendingPathComponent("Mikro MK3 Fast Launch Checks.app")
 let previousApp = NSWorkspace.shared.frontmostApplication
 var runningApp: NSRunningApplication?
 do {

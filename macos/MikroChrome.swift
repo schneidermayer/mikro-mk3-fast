@@ -48,7 +48,7 @@ struct MikroSidebar: View {
                     actionLabel("Run in background", icon: "macwindow", accessory: "arrow.down.right")
                 }
                 .buttonStyle(SidebarActionStyle())
-                .help("Close this window and keep Mikro MK3 Lite running. Reopen it from the menu bar or Dock.")
+                .help("Close this window and keep Mikro MK3 Fast running. Reopen it from the menu bar or Dock.")
             }.padding(.top, 10)
             HStack(spacing: 5) {
                 Text("OPEN SOURCE").font(.system(size: 8, weight: .medium)).tracking(1.2)

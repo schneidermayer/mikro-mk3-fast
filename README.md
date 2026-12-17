@@ -1,14 +1,14 @@
-# Mikro MK3 Lite
+# Mikro MK3 Fast
 
 Use the **Maschine Mikro MK3** as a MIDI controller on an Apple Silicon Mac with macOS 14 or later. No Native Instruments software required.
 
-[**Download**](https://github.com/schneidermayer/mikro-mk3-lite/releases/latest) · [Issues](https://github.com/schneidermayer/mikro-mk3-lite/issues) · [Contribute with AI](#contributing)
+[**Download**](https://github.com/schneidermayer/mikro-mk3-fast/releases/latest) · [Issues](https://github.com/schneidermayer/mikro-mk3-fast/issues) · [Contribute with AI](#contributing)
 
 ![Pads, note assignments, and color palettes](docs/images/mikro-midi.png)
 
 ## Setup
 
-1. Unzip the signed, notarized release. Move **Mikro MK3 Lite.app** (also distributed as **Mikro MIDI.app**) to Applications.
+1. Unzip the signed, notarized release. Move **Mikro MK3 Fast.app** (also distributed as **Mikro MIDI.app**) to Applications.
 2. Connect your Mikro by USB and open the app.
 3. Enable **Mikro MIDI** as an input in your music app, load an instrument and arm or monitor its track.
 
@@ -51,6 +51,19 @@ The driver starts on A. Panic and USB reconnection preserve the active assignmen
 
 </details>
 
+## Performance
+
+Event-driven Rust HID driver paired with a native SwiftUI control window. No Native Access, Komplete Kontrol, or NIHostIntegrationAgent background daemons. Measured on an Apple M3 Max:
+
+| Metric | Mikro MK3 Fast | Notes |
+| --- | --- | --- |
+| Memory footprint | **52 MiB** | `footprint` with editor window open |
+| CPU / GPU (idle) | **~0% CPU · 0 ms GPU** | Event-driven USB HID; hidden window suppresses UI work |
+| Startup | **< 250 ms** | Native SwiftUI + Rust driver launch |
+| Disk space (app bundle) | **5.2 MiB** | `du -sk` on `Mikro MK3 Fast.app` (arm64) |
+
+![Mikro MK3 Fast footprint, startup, and disk usage](docs/images/performance.svg)
+
 ## Troubleshooting
 
 - **Waiting for Mikro or USB errors** — Check the cable, close other controller software and reconnect USB or restart the driver.
@@ -69,8 +82,7 @@ Install [Rust](https://www.rust-lang.org/tools/install) and Apple’s Command Li
 
 ```sh
 make check
-make app
-open "dist/Mikro MK3 Lite.app"
+make install
 ```
 
 - `make app` creates an ad-hoc signed app, ZIP and checksum in `dist/`. For notarization, set `SIGNING_IDENTITY` and `NOTARY_PROFILE`.

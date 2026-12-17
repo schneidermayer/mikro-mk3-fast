@@ -1,6 +1,6 @@
 import AppKit
 
-// Original vector artwork for Mikro MK3 Lite. No external image assets.
+// Original vector artwork for Mikro MK3 Fast. No external image assets.
 let output = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "macos/AppIcon.iconset"
 try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
 

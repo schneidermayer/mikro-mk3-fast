@@ -2,7 +2,7 @@ import Foundation
 
 @main struct AppBehaviorChecks {
     @MainActor static func main() {
-        let suite = "MikroMK3Lite.BehaviorChecks.\(UUID().uuidString)"
+        let suite = "MikroMK3Fast.BehaviorChecks.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 

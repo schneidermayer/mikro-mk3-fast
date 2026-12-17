@@ -38,7 +38,7 @@ pub(crate) enum DriverEvent {
 }
 
 #[derive(Parser, Debug)]
-#[command(name = "Mikro MK3 Lite", version, author)]
+#[command(name = "Mikro MK3 Fast", version, author)]
 struct Args {
     /// Load settings from a JSON or TOML file
     #[arg(short, long)]

@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
-  echo "Build Mikro MK3 Lite on an Apple Silicon Mac (arm64)." >&2
+  echo "Build Mikro MK3 Fast on an Apple Silicon Mac (arm64)." >&2
   exit 1
 fi
 
@@ -22,8 +22,13 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-APP="$ROOT/dist/Mikro MK3 Lite.app"
-ARCHIVE="$ROOT/dist/Mikro-MK3-Lite-$VERSION-macOS-arm64.zip"
+APP_VERSION="$(git describe --tags --long --match 'v[0-9]*' 2>/dev/null | sed -E 's/^v//; s/-g[0-9a-f]+$//' || true)"
+if [[ -z "$APP_VERSION" ]]; then
+  APP_VERSION="0.0-$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+fi
+
+APP="$ROOT/dist/Mikro MK3 Fast.app"
+ARCHIVE="$ROOT/dist/Mikro-MK3-Fast-$APP_VERSION-macOS-arm64.zip"
 SIGNING_IDENTITY="${SIGNING_IDENTITY:--}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-}"
 if [[ -n "$NOTARY_PROFILE" && "$SIGNING_IDENTITY" == - ]]; then
@@ -41,17 +46,17 @@ fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -parse-as-library -module-name MikroMK3Lite \
+swiftc -O -parse-as-library -module-name MikroMK3Fast \
   -target arm64-apple-macosx14.0 \
   macos/*.swift -framework SwiftUI -framework AppKit \
-  -o "$APP/Contents/MacOS/Mikro MK3 Lite"
+  -o "$APP/Contents/MacOS/Mikro MK3 Fast"
 
 cp target/release/driver "$APP/Contents/MacOS/mikro-driver"
 cp macos/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp LICENSE "$APP/Contents/Resources/LICENSE"
 cat > "$APP/Contents/Resources/CREDITS.txt" <<'CREDITS'
-Mikro MK3 Lite by Hannes Schneidermayer
-https://github.com/schneidermayer/mikro-mk3-lite
+Mikro MK3 Fast by Hannes Schneidermayer
+https://github.com/schneidermayer/mikro-mk3-fast
 
 Built on the MIT-licensed Maschine Mikro MK3 driver by r00tman (Viktor Rudnev).
 https://github.com/r00tman/maschine-mikro-mk3-driver
@@ -64,12 +69,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Mikro MK3 Lite</string>
-  <key>CFBundleDisplayName</key><string>Mikro MK3 Lite</string>
-  <key>CFBundleExecutable</key><string>Mikro MK3 Lite</string>
+  <key>CFBundleName</key><string>Mikro MK3 Fast</string>
+  <key>CFBundleDisplayName</key><string>Mikro MK3 Fast</string>
+  <key>CFBundleExecutable</key><string>Mikro MK3 Fast</string>
   <key>CFBundleIdentifier</key><string>com.schneidermayer.mikro-midi</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
