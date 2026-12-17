@@ -1,4 +1,4 @@
-# Mikro MK3 Fast
+# <img src="docs/images/icon.png" width="44" align="absmiddle" alt=""> Mikro MK3 Fast
 
 Use the **Maschine Mikro MK3** as a MIDI controller on an Apple Silicon Mac with macOS 14 or later. No Native Instruments software required.
 
