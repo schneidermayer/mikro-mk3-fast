@@ -57,9 +57,9 @@ Event-driven Rust HID driver paired with a native SwiftUI control window. No Nat
 
 | Metric | Mikro MK3 Fast | Notes |
 | --- | --- | --- |
-| Memory footprint | **52 MiB** | `footprint` with editor window open |
-| CPU / GPU (idle) | **~0% CPU · 0 ms GPU** | Event-driven USB HID; hidden window suppresses UI work |
-| Startup | **< 250 ms** | Native SwiftUI + Rust driver launch |
+| Memory footprint (idle) | **56.2 MiB** (2 processes) | `footprint` physical footprint (UI + Rust MIDI driver) |
+| CPU / GPU (idle) | **0.0% CPU · 0 ms GPU** | Event-driven USB HID; hidden window suppresses UI work |
+| Startup (launch → window) | **449 ms** | Launch to first window (`CGWindowListCopyWindowInfo`) |
 | Disk space (app bundle) | **5.2 MiB** | `du -sk` on `Mikro MK3 Fast.app` (arm64) |
 
 ![Mikro MK3 Fast footprint, startup, and disk usage](docs/images/performance.svg)

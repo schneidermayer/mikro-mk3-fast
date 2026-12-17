@@ -8,17 +8,17 @@
     <text x="20" y="64">Memory footprint</text>
     <rect x="165" y="53" width="260" height="12" rx="4" fill="#1e2d33"/>
     <rect x="165" y="53" width="46" height="12" rx="4" fill="#35ce91"/>
-    <text x="540" y="64" text-anchor="end" font-weight="600" fill="#5be3b5">52 MiB</text>
+    <text x="540" y="64" text-anchor="end" font-weight="600" fill="#5be3b5">56.2 MiB</text>
 
     <text x="20" y="94">Idle CPU / GPU</text>
     <rect x="165" y="83" width="260" height="12" rx="4" fill="#1e2d33"/>
     <rect x="165" y="83" width="4" height="12" rx="2" fill="#35ce91"/>
-    <text x="540" y="94" text-anchor="end" font-weight="600" fill="#5be3b5">~0% · 0 ms</text>
+    <text x="540" y="94" text-anchor="end" font-weight="600" fill="#5be3b5">0.0% · 0 ms</text>
 
     <text x="20" y="124">Startup</text>
     <rect x="165" y="113" width="260" height="12" rx="4" fill="#1e2d33"/>
-    <rect x="165" y="113" width="40" height="12" rx="4" fill="#52b8f5"/>
-    <text x="540" y="124" text-anchor="end" font-weight="600">&lt; 250 ms</text>
+    <rect x="165" y="113" width="58" height="12" rx="4" fill="#52b8f5"/>
+    <text x="540" y="124" text-anchor="end" font-weight="600">449 ms</text>
 
     <text x="20" y="154">App bundle</text>
     <rect x="165" y="143" width="260" height="12" rx="4" fill="#1e2d33"/>
