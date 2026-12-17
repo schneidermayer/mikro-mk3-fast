@@ -53,12 +53,14 @@ The driver starts on A. Panic and USB reconnection preserve the active assignmen
 
 ## Performance
 
-Event-driven Rust HID driver paired with a native SwiftUI control window. No Native Access, Komplete Kontrol, or NIHostIntegrationAgent background daemons. Measured on an Apple M3 Max:
+Event-driven Rust HID driver paired with a native SwiftUI control window. No Native Access, Komplete Kontrol, or NIHostIntegrationAgent background daemons. Measured on an Apple M3 Max at idle and during a 10 s UI reflow stress test (120 continuous window resize steps via `./scripts/stress-benchmark.py`):
 
 | Metric | Mikro MK3 Fast | Notes |
 | --- | --- | --- |
-| Memory footprint (idle) | **56.2 MiB** (2 processes) | `footprint` physical footprint (UI + Rust MIDI driver) |
-| CPU / GPU (idle) | **0.0% CPU · 0 ms GPU** | Event-driven USB HID; hidden window suppresses UI work |
+| Memory footprint (idle / 10 s stress) | **56.2 MiB / 59.2 MiB** (2 processes) | `footprint` physical footprint (UI + Rust MIDI driver) |
+| CPU (idle / 10 s stress) | **0.0% / 15.4%** (peak 27.0%) | Event-driven USB HID; hidden window suppresses UI work |
+| Direct Metal GPU (idle / stress) | **0 ms / 0 ms** | WindowServer compositing only |
+| Resize latency (median / p95) | **3.39 ms / 8.34 ms** | 120 continuous resize frames |
 | Startup (launch → window) | **449 ms** | Launch to first window (`CGWindowListCopyWindowInfo`) |
 | Disk space (app bundle) | **5.2 MiB** | `du -sk` on `Mikro MK3 Fast.app` (arm64) |
 
