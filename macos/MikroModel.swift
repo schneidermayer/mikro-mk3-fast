@@ -1,6 +1,5 @@
 import Foundation
 import AppKit
-import SwiftUI
 import Observation
 
 struct EncoderAssignment: Codable, Equatable {
@@ -13,21 +12,15 @@ struct EncoderAssignment: Codable, Equatable {
     var max = 127
     var initial = 64
 
-    enum CodingKeys: String, CodingKey {
-        case cc, mode, step, invert, relative_format, min, max, initial
+    var isValid: Bool {
+        (0...127).contains(cc) && ["relative", "absolute"].contains(mode)
+            && (1...16).contains(step) && ["offset", "twos_complement", "sign_magnitude"].contains(relative_format)
+            && (0...127).contains(min) && (0...127).contains(max) && min < max
+            && (min...max).contains(initial)
     }
+}
 
-    init(cc: Int = 74, mode: String = "relative", step: Int = 1, invert: Bool = false, relative_format: String = "offset", min: Int = 0, max: Int = 127, initial: Int = 64) {
-        self.cc = cc
-        self.mode = mode
-        self.step = step
-        self.invert = invert
-        self.relative_format = relative_format
-        self.min = min
-        self.max = max
-        self.initial = initial
-    }
-
+extension EncoderAssignment {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cc = try c.decodeIfPresent(Int.self, forKey: .cc) ?? cc
@@ -39,38 +32,26 @@ struct EncoderAssignment: Codable, Equatable {
         max = try c.decodeIfPresent(Int.self, forKey: .max) ?? max
         initial = try c.decodeIfPresent(Int.self, forKey: .initial) ?? initial
     }
-
-    var isValid: Bool {
-        (0...127).contains(cc) && ["relative", "absolute"].contains(mode)
-            && (1...16).contains(step) && ["offset", "twos_complement", "sign_magnitude"].contains(relative_format)
-            && (0...127).contains(min) && (0...127).contains(max) && min < max
-            && (min...max).contains(initial)
-    }
 }
 
 struct StripAssignment: Codable, Equatable {
     var cc = 1
     var mode = "cc"
 
-    enum CodingKeys: String, CodingKey { case cc, mode }
+    var isValid: Bool { (0...127).contains(cc) && ["cc", "pitch_bend"].contains(mode) }
+}
 
-    init(cc: Int = 1, mode: String = "cc") {
-        self.cc = cc
-        self.mode = mode
-    }
-
+extension StripAssignment {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cc = try c.decodeIfPresent(Int.self, forKey: .cc) ?? cc
         mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? mode
     }
-
-    var isValid: Bool { (0...127).contains(cc) && ["cc", "pitch_bend"].contains(mode) }
 }
 
 struct MikroSettings: Codable, Equatable {
     var notemaps = [48, 49, 50, 51, 44, 45, 46, 47, 40, 41, 42, 43, 36, 37, 38, 39]
-    var pad_colors = [11, 11, 12, 12, 9, 9, 13, 13, 8, 8, 2, 2, 7, 7, 4, 4]
+    var pad_colors = PadTheme.aurora.colors
     var pad_idle_brightness = 1
     var pad_active_brightness = 3
     var midi_channel = 1
@@ -93,45 +74,11 @@ struct MikroSettings: Codable, Equatable {
     var client_name = "Mikro MIDI"
     var port_name = "Mikro MIDI"
 
-    enum CodingKeys: String, CodingKey {
-        case notemaps, pad_colors, pad_idle_brightness, pad_active_brightness, midi_channel, button_ccs
-        case encoder_cc, encoder_mode, encoder_step, encoder_invert, encoder_relative_format, encoder_min, encoder_max, encoder_initial
-        case encoder_switch_button, encoder_alternate, touch_strip_switch_button, touch_strip_alternate
-        case touch_strip_cc, touch_strip_mode, poly_aftertouch, client_name, port_name
-    }
-
-    init() { }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        // Preserve older presets when new settings are added.
-        notemaps = try c.decodeIfPresent([Int].self, forKey: .notemaps) ?? notemaps
-        pad_colors = try c.decodeIfPresent([Int].self, forKey: .pad_colors) ?? pad_colors
-        pad_idle_brightness = try c.decodeIfPresent(Int.self, forKey: .pad_idle_brightness) ?? pad_idle_brightness
-        pad_active_brightness = try c.decodeIfPresent(Int.self, forKey: .pad_active_brightness) ?? pad_active_brightness
-        midi_channel = try c.decodeIfPresent(Int.self, forKey: .midi_channel) ?? midi_channel
-        button_ccs = try c.decodeIfPresent([Int].self, forKey: .button_ccs) ?? button_ccs
-        encoder_cc = try c.decodeIfPresent(Int.self, forKey: .encoder_cc) ?? encoder_cc
-        encoder_mode = try c.decodeIfPresent(String.self, forKey: .encoder_mode) ?? encoder_mode
-        encoder_step = try c.decodeIfPresent(Int.self, forKey: .encoder_step) ?? encoder_step
-        encoder_invert = try c.decodeIfPresent(Bool.self, forKey: .encoder_invert) ?? encoder_invert
-        encoder_relative_format = try c.decodeIfPresent(String.self, forKey: .encoder_relative_format) ?? encoder_relative_format
-        encoder_min = try c.decodeIfPresent(Int.self, forKey: .encoder_min) ?? encoder_min
-        encoder_max = try c.decodeIfPresent(Int.self, forKey: .encoder_max) ?? encoder_max
-        encoder_initial = try c.decodeIfPresent(Int.self, forKey: .encoder_initial) ?? encoder_initial
-        encoder_switch_button = try c.decodeIfPresent(Int.self, forKey: .encoder_switch_button)
-        encoder_alternate = try c.decodeIfPresent(EncoderAssignment.self, forKey: .encoder_alternate) ?? encoder_alternate
-        touch_strip_cc = try c.decodeIfPresent(Int.self, forKey: .touch_strip_cc) ?? touch_strip_cc
-        touch_strip_mode = try c.decodeIfPresent(String.self, forKey: .touch_strip_mode) ?? touch_strip_mode
-        touch_strip_switch_button = try c.decodeIfPresent(Int.self, forKey: .touch_strip_switch_button)
-        touch_strip_alternate = try c.decodeIfPresent(StripAssignment.self, forKey: .touch_strip_alternate) ?? touch_strip_alternate
-        poly_aftertouch = try c.decodeIfPresent(Bool.self, forKey: .poly_aftertouch) ?? poly_aftertouch
-        client_name = try c.decodeIfPresent(String.self, forKey: .client_name) ?? client_name
-        port_name = try c.decodeIfPresent(String.self, forKey: .port_name) ?? port_name
-    }
-
     func encoderAssignment(alternate: Bool) -> EncoderAssignment {
-        alternate ? encoder_alternate : EncoderAssignment(cc: encoder_cc, mode: encoder_mode, step: encoder_step, invert: encoder_invert, relative_format: encoder_relative_format, min: encoder_min, max: encoder_max, initial: encoder_initial)
+        alternate ? encoder_alternate : EncoderAssignment(
+            cc: encoder_cc, mode: encoder_mode, step: encoder_step, invert: encoder_invert,
+            relative_format: encoder_relative_format, min: encoder_min, max: encoder_max, initial: encoder_initial
+        )
     }
 
     mutating func setEncoderAssignment(_ assignment: EncoderAssignment, alternate: Bool) {
@@ -174,13 +121,9 @@ struct MikroSettings: Codable, Equatable {
               pad_colors.allSatisfy({ (0...17).contains($0) }),
               button_ccs.allSatisfy({ (0...127).contains($0) }),
               (0...3).contains(pad_idle_brightness), (0...3).contains(pad_active_brightness),
-              (1...16).contains(midi_channel), (0...127).contains(encoder_cc),
-              (0...127).contains(touch_strip_cc), ["relative", "absolute"].contains(encoder_mode),
-              (1...16).contains(encoder_step), ["offset", "twos_complement", "sign_magnitude"].contains(encoder_relative_format),
-              (0...127).contains(encoder_min), (0...127).contains(encoder_max), encoder_min < encoder_max,
-              (encoder_min...encoder_max).contains(encoder_initial),
-              ["cc", "pitch_bend"].contains(touch_strip_mode),
-              encoder_alternate.isValid, touch_strip_alternate.isValid,
+              (1...16).contains(midi_channel),
+              encoderAssignment(alternate: false).isValid, encoder_alternate.isValid,
+              stripAssignment(alternate: false).isValid, touch_strip_alternate.isValid,
               encoder_switch_button.map({ (0...39).contains($0) }) ?? true,
               touch_strip_switch_button.map({ (0...39).contains($0) }) ?? true,
               !client_name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -192,6 +135,36 @@ struct MikroSettings: Codable, Equatable {
         result.client_name = "Mikro MIDI"
         result.port_name = "Mikro MIDI"
         return result
+    }
+}
+
+extension MikroSettings {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Preserve older presets when new settings are added.
+        notemaps = try c.decodeIfPresent([Int].self, forKey: .notemaps) ?? notemaps
+        pad_colors = try c.decodeIfPresent([Int].self, forKey: .pad_colors) ?? pad_colors
+        pad_idle_brightness = try c.decodeIfPresent(Int.self, forKey: .pad_idle_brightness) ?? pad_idle_brightness
+        pad_active_brightness = try c.decodeIfPresent(Int.self, forKey: .pad_active_brightness) ?? pad_active_brightness
+        midi_channel = try c.decodeIfPresent(Int.self, forKey: .midi_channel) ?? midi_channel
+        button_ccs = try c.decodeIfPresent([Int].self, forKey: .button_ccs) ?? button_ccs
+        encoder_cc = try c.decodeIfPresent(Int.self, forKey: .encoder_cc) ?? encoder_cc
+        encoder_mode = try c.decodeIfPresent(String.self, forKey: .encoder_mode) ?? encoder_mode
+        encoder_step = try c.decodeIfPresent(Int.self, forKey: .encoder_step) ?? encoder_step
+        encoder_invert = try c.decodeIfPresent(Bool.self, forKey: .encoder_invert) ?? encoder_invert
+        encoder_relative_format = try c.decodeIfPresent(String.self, forKey: .encoder_relative_format) ?? encoder_relative_format
+        encoder_min = try c.decodeIfPresent(Int.self, forKey: .encoder_min) ?? encoder_min
+        encoder_max = try c.decodeIfPresent(Int.self, forKey: .encoder_max) ?? encoder_max
+        encoder_initial = try c.decodeIfPresent(Int.self, forKey: .encoder_initial) ?? encoder_initial
+        encoder_switch_button = try c.decodeIfPresent(Int.self, forKey: .encoder_switch_button)
+        encoder_alternate = try c.decodeIfPresent(EncoderAssignment.self, forKey: .encoder_alternate) ?? encoder_alternate
+        touch_strip_cc = try c.decodeIfPresent(Int.self, forKey: .touch_strip_cc) ?? touch_strip_cc
+        touch_strip_mode = try c.decodeIfPresent(String.self, forKey: .touch_strip_mode) ?? touch_strip_mode
+        touch_strip_switch_button = try c.decodeIfPresent(Int.self, forKey: .touch_strip_switch_button)
+        touch_strip_alternate = try c.decodeIfPresent(StripAssignment.self, forKey: .touch_strip_alternate) ?? touch_strip_alternate
+        poly_aftertouch = try c.decodeIfPresent(Bool.self, forKey: .poly_aftertouch) ?? poly_aftertouch
+        client_name = try c.decodeIfPresent(String.self, forKey: .client_name) ?? client_name
+        port_name = try c.decodeIfPresent(String.self, forKey: .port_name) ?? port_name
     }
 }
 
@@ -213,14 +186,15 @@ struct PadTheme: Identifiable {
     let colors: [Int]
     var id: String { name }
     var swatches: [Int] { [colors[0], colors[5], colors[10], colors[15]] }
+    static let aurora = PadTheme(name: "Aurora", colors: [11, 11, 12, 12, 9, 9, 13, 13, 8, 8, 2, 2, 7, 7, 4, 4])
     static let all: [PadTheme] = [
-        .init(name: "Aurora", colors: [11,11,12,12,9,9,13,13,8,8,2,2,7,7,4,4]),
-        .init(name: "Ember", colors: [15,15,16,16,1,1,1,1,2,2,3,3,4,4,5,5]),
+        aurora,
+        .init(name: "Ember", colors: [15, 15, 16, 16, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]),
         .init(name: "Mint", colors: Array(repeating: 8, count: 16)),
-        .init(name: "Ocean", colors: [11,11,11,11,10,10,10,10,9,9,9,9,8,8,8,8]),
-        .init(name: "Sunset", colors: [13,13,14,14,15,15,16,16,1,1,2,2,3,3,4,4]),
-        .init(name: "Neon", colors: [16,9,16,9,9,6,9,6,6,13,6,13,13,16,13,16]),
-        .init(name: "Ice", colors: [11,11,10,10,10,10,9,9,9,9,17,17,17,17,17,17]),
+        .init(name: "Ocean", colors: [11, 11, 11, 11, 10, 10, 10, 10, 9, 9, 9, 9, 8, 8, 8, 8]),
+        .init(name: "Sunset", colors: [13, 13, 14, 14, 15, 15, 16, 16, 1, 1, 2, 2, 3, 3, 4, 4]),
+        .init(name: "Neon", colors: [16, 9, 16, 9, 9, 6, 9, 6, 6, 13, 6, 13, 13, 16, 13, 16]),
+        .init(name: "Ice", colors: [11, 11, 10, 10, 10, 10, 9, 9, 9, 9, 17, 17, 17, 17, 17, 17]),
         .init(name: "Mono", colors: Array(repeating: 17, count: 16))
     ]
 }
@@ -271,25 +245,30 @@ struct ActivityItem: Identifiable {
     var stripValue = 0
     var stripTouched = false
     var errorMessage: String?
-    var canUndoAssignmentReset = false
+    var canUndoAssignmentReset: Bool { assignmentResetSnapshot != nil }
     var autoStart: Bool { didSet { if !preview { UserDefaults.standard.set(autoStart, forKey: "autoStart") } } }
-    var hasProcess = false
+    var hasProcess: Bool { process != nil }
     let preview: Bool
-    var appBehavior: MikroAppBehavior
+    let appBehavior: MikroAppBehavior
     let loginItem: MikroLoginItem
     let configURL: URL
-    @ObservationIgnored private var process: Process?
+    private var process: Process?
     @ObservationIgnored private var inputPipe: Pipe?
-    @ObservationIgnored private var outputPipe: Pipe?
-    @ObservationIgnored private var errorPipe: Pipe?
-    @ObservationIgnored private var outputBuffer = ""
+    @ObservationIgnored private var outputBuffer = Data()
     @ObservationIgnored private var saveWork: DispatchWorkItem?
     @ObservationIgnored private var loading = true
     @ObservationIgnored private var selectionAnchor = 12
     @ObservationIgnored private var awaitingInputSnapshot = false
-    @ObservationIgnored private var assignmentResetSnapshot: MikroSettings?
+    private var assignmentResetSnapshot: MikroSettings?
 
-    static let buttonNames = ["Project", "Star", "Browse", "Volume", "Swing", "Tempo", "Plug-in", "Sampling", "Left", "Right", "Pitch", "Mod", "Perform", "Notes", "Group", "Auto", "Lock", "Note Repeat", "Restart", "Erase", "Tap", "Follow", "Play", "Record", "Stop", "Shift", "Fixed Velocity", "Pad Mode", "Keyboard", "Chords", "Step", "Scene", "Pattern", "Events", "Variation", "Duplicate", "Select", "Solo", "Mute", "Encoder Press", "Encoder Touch"]
+    static let buttonNames = [
+        "Project", "Star", "Browse", "Volume", "Swing", "Tempo", "Plug-in", "Sampling",
+        "Left", "Right", "Pitch", "Mod", "Perform", "Notes", "Group", "Auto",
+        "Lock", "Note Repeat", "Restart", "Erase", "Tap", "Follow", "Play", "Record",
+        "Stop", "Shift", "Fixed Velocity", "Pad Mode", "Keyboard", "Chords", "Step", "Scene",
+        "Pattern", "Events", "Variation", "Duplicate", "Select", "Solo", "Mute", "Encoder Press",
+        "Encoder Touch"
+    ]
 
     init(preview: Bool = CommandLine.arguments.contains("--preview")) {
         self.preview = preview
@@ -307,7 +286,6 @@ struct ActivityItem: Identifiable {
         appBehavior.editorVisibilityChanged = { [weak self] visible in
             self?.observeInput(visible)
         }
-        persist()
         if preview {
             statusMessage = "Preview · hardware is not connected"
         } else if autoStart {
@@ -335,10 +313,17 @@ struct ActivityItem: Identifiable {
         }
     }
     var selectedPhysicalPad: Int { Self.physicalPad(selectedPad) }
-    var selectionTitle: String { selectedPads.isEmpty ? "Select a pad" : selectedPads.count == 1 ? "Pad \(selectedPhysicalPad)" : "\(selectedPads.count) pads" }
+    var selectionTitle: String {
+        switch selectedPads.count {
+        case 0: "Select a pad"
+        case 1: "Pad \(selectedPhysicalPad)"
+        default: "\(selectedPads.count) pads"
+        }
+    }
     var selectedColor: Int? {
-        let colors = Set(selectedPads.map { settings.pad_colors[$0] })
-        return colors.count == 1 ? colors.first : nil
+        guard let first = selectedPads.first else { return nil }
+        let color = settings.pad_colors[first]
+        return selectedPads.allSatisfy { settings.pad_colors[$0] == color } ? color : nil
     }
     static func physicalPad(_ index: Int) -> Int { (3 - index / 4) * 4 + index % 4 + 1 }
     static func gridIndex(_ physicalPad: Int) -> Int { (3 - (physicalPad - 1) / 4) * 4 + (physicalPad - 1) % 4 }
@@ -346,9 +331,9 @@ struct ActivityItem: Identifiable {
 
     func selectPad(_ index: Int, modifiers: NSEvent.ModifierFlags) {
         if modifiers.contains(.shift) {
-            let first = min(Self.physicalPad(selectionAnchor), Self.physicalPad(index))
-            let last = max(Self.physicalPad(selectionAnchor), Self.physicalPad(index))
-            let range = Set((first...last).map(Self.gridIndex))
+            let anchor = Self.physicalPad(selectionAnchor)
+            let pad = Self.physicalPad(index)
+            let range = Set((min(anchor, pad)...max(anchor, pad)).map(Self.gridIndex))
             selectedPads = modifiers.contains(.command) ? selectedPads.union(range) : range
             selectedPad = index
         } else if modifiers.contains(.command) {
@@ -370,7 +355,7 @@ struct ActivityItem: Identifiable {
     }
 
     func transposeSelection(_ semitones: Int) {
-        guard !selectedPads.isEmpty, selectedPads.allSatisfy({ (0...127).contains(settings.notemaps[$0] + semitones) }) else { return }
+        guard canTranspose(semitones) else { return }
         var notes = settings.notemaps
         for index in selectedPads { notes[index] += semitones }
         settings.notemaps = notes
@@ -380,21 +365,16 @@ struct ActivityItem: Identifiable {
         !selectedPads.isEmpty && selectedPads.allSatisfy { (0...127).contains(settings.notemaps[$0] + semitones) }
     }
 
-    func setEncoderMinimum(_ value: Int) {
-        var next = settings
-        next.encoder_min = min(max(0, value), next.encoder_max - 1)
-        next.encoder_initial = max(next.encoder_initial, next.encoder_min)
-        settings = next
+    func showSetup() {
+        workspace = .setup
+        appBehavior.showWindow()
     }
 
-    func setEncoderMaximum(_ value: Int) {
-        var next = settings
-        next.encoder_max = max(min(127, value), next.encoder_min + 1)
-        next.encoder_initial = min(next.encoder_initial, next.encoder_max)
-        settings = next
+    func toggleDriver() {
+        if hasProcess { stop() } else { start() }
     }
 
-    func start() {
+    private func start() {
         guard process == nil, !preview else { return }
         persist()
         let backendURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/mikro-driver")
@@ -405,16 +385,15 @@ struct ActivityItem: Identifiable {
         let child = Process()
         let input = Pipe(), output = Pipe(), errors = Pipe()
         child.executableURL = backendURL
-        // Start quietly even if opening the editor races with driver startup.
-        // The observe command supplies the current visibility and a fresh snapshot.
+        // Wait for the editor to request a snapshot before sending live events.
         child.arguments = ["--json", "--wait", "--quiet-events", "--config", configURL.path]
         child.standardInput = input
         child.standardOutput = output
         child.standardError = errors
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
-            Task { @MainActor [weak self] in self?.consumeOutput(text) }
+            guard !data.isEmpty else { return }
+            Task { @MainActor [weak self] in self?.consumeOutput(data) }
         }
         errors.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -426,10 +405,9 @@ struct ActivityItem: Identifiable {
         child.terminationHandler = { [weak self] child in
             Task { @MainActor [weak self] in
                 guard let self, self.process === child else { return }
-                self.outputPipe?.fileHandleForReading.readabilityHandler = nil
-                self.errorPipe?.fileHandleForReading.readabilityHandler = nil
+                output.fileHandleForReading.readabilityHandler = nil
+                errors.fileHandleForReading.readabilityHandler = nil
                 self.process = nil
-                self.hasProcess = false
                 self.inputPipe = nil
                 self.clearInputFeedback()
                 self.resetAssignmentFeedback()
@@ -442,14 +420,8 @@ struct ActivityItem: Identifiable {
             try child.run()
             process = child
             inputPipe = input
-            outputPipe = output
-            errorPipe = errors
-            outputBuffer = ""
-            hasProcess = true
+            outputBuffer.removeAll()
             resetAssignmentFeedback()
-            encoderValue = settings.encoder_initial
-            encoderHasActivity = false
-            encoderRotation = 0
             state = "connecting"
             statusMessage = "Looking for Maschine Mikro MK3…"
             log("MIDI driver started")
@@ -459,7 +431,7 @@ struct ActivityItem: Identifiable {
         }
     }
 
-    func stop() {
+    private func stop() {
         guard let child = process else { return }
         send("stop")
         state = "stopped"
@@ -474,11 +446,8 @@ struct ActivityItem: Identifiable {
         saveWork?.cancel()
         persist()
         guard let child = process else { DispatchQueue.main.async { completion() }; return }
-        send("stop")
+        stop()
         inputPipe?.fileHandleForWriting.closeFile()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            if child.isRunning { child.terminate() }
-        }
         DispatchQueue.global(qos: .userInitiated).async {
             child.waitUntilExit()
             DispatchQueue.main.async { completion() }
@@ -515,7 +484,7 @@ struct ActivityItem: Identifiable {
     }
 
     private func scheduleSave() {
-        guard !loading else { return }
+        guard !loading, !preview else { return }
         saveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -548,15 +517,16 @@ struct ActivityItem: Identifiable {
         catch { log("Could not update driver: \(error.localizedDescription)") }
     }
 
-    func consumeOutput(_ text: String) {
-        outputBuffer += text
-        while let newline = outputBuffer.firstIndex(of: "\n") {
-            let line = String(outputBuffer[..<newline])
+    func consumeOutput(_ data: Data) {
+        outputBuffer.append(data)
+        while let newline = outputBuffer.firstIndex(of: 10) {
+            let line = outputBuffer[..<newline]
+            if let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] {
+                receive(event)
+            } else {
+                log(String(decoding: line, as: UTF8.self))
+            }
             outputBuffer.removeSubrange(...newline)
-            guard let data = line.data(using: .utf8),
-                  let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            else { if !line.isEmpty { log(line) }; continue }
-            receive(event)
         }
     }
 
@@ -619,18 +589,25 @@ struct ActivityItem: Identifiable {
             }
         case "pad":
             guard let pad = event["pad"] as? Int, (1...16).contains(pad) else { return }
-            let pressed = event["pressed"] as? Bool ?? false
-            let velocity = event["velocity"] as? Int ?? 0
-            if pressed {
-                activePads.insert(pad); velocities[pad] = velocity
+            guard event["pressed"] as? Bool == true else {
+                activePads.remove(pad)
+                return
             }
-            else { activePads.remove(pad) }
-            if pressed { log("Pad \(pad)  ·  \(Self.noteName(event["note"] as? Int ?? settings.notemaps[Self.gridIndex(pad)]))  ·  velocity \(velocity)") }
+            let velocity = event["velocity"] as? Int ?? 0
+            let note = event["note"] as? Int ?? settings.notemaps[Self.gridIndex(pad)]
+            activePads.insert(pad)
+            velocities[pad] = velocity
+            log("Pad \(pad)  ·  \(Self.noteName(note))  ·  velocity \(velocity)")
         case "button":
             guard let button = event["button"] as? Int, (0..<41).contains(button) else { return }
-            let pressed = event["pressed"] as? Bool ?? false
-            if pressed { activeButtons.insert(button) } else { activeButtons.remove(button) }
-            if pressed && assignmentSwitchLabel(for: button) == nil { log("\(Self.buttonNames[button])  ·  CC \(event["cc"] as? Int ?? settings.button_ccs[button])") }
+            guard event["pressed"] as? Bool == true else {
+                activeButtons.remove(button)
+                return
+            }
+            activeButtons.insert(button)
+            if assignmentSwitchLabel(for: button) == nil {
+                log("\(Self.buttonNames[button])  ·  CC \(event["cc"] as? Int ?? settings.button_ccs[button])")
+            }
         case "encoder":
             encoderValue = event["value"] as? Int ?? encoderValue
             encoderLastDelta = event["delta"] as? Int ?? 0
@@ -643,7 +620,6 @@ struct ActivityItem: Identifiable {
             let mode = event["mode"] as? String ?? activeStripAssignment.mode
             let cc = event["cc"] as? Int ?? activeStripAssignment.cc
             log("Touch strip  ·  \(mode == "pitch_bend" ? "pitch bend" : "CC \(cc)")  ·  \(stripValue)")
-        case "configured": break
         case "error":
             statusMessage = event["message"] as? String ?? "Driver error"
             log(statusMessage)
@@ -653,14 +629,12 @@ struct ActivityItem: Identifiable {
     }
 
     private func log(_ text: String) {
-        guard !text.isEmpty else { return }
-        if activity.first?.text == text { return }
+        guard !text.isEmpty, activity.first?.text != text else { return }
         activity.insert(ActivityItem(text: text), at: 0)
-        if activity.count > 80 { activity.removeLast(activity.count - 80) }
+        if activity.count > 12 { activity.removeLast() }
     }
 
-    func applyTheme(_ name: String) {
-        guard let theme = PadTheme.all.first(where: { $0.name == name }) else { return }
+    func applyTheme(_ theme: PadTheme) {
         if paletteUsesSelection {
             var colors = settings.pad_colors
             for index in selectedPads { colors[index] = theme.colors[index] }
@@ -673,15 +647,12 @@ struct ActivityItem: Identifiable {
     func resetAssignments() {
         // Keep the earliest snapshot if Reset is clicked twice before Undo.
         if assignmentResetSnapshot == nil { assignmentResetSnapshot = settings }
-        if hasProcess { panic() }
         applyAssignments(from: MikroSettings())
-        canUndoAssignmentReset = true
         log("MIDI assignments reset; pad colors and brightness preserved")
     }
 
     func undoAssignmentReset() {
         guard let snapshot = assignmentResetSnapshot else { return }
-        if hasProcess { panic() }
         applyAssignments(from: snapshot)
         dismissAssignmentUndo()
         log("Previous MIDI assignments restored")
@@ -689,10 +660,10 @@ struct ActivityItem: Identifiable {
 
     func dismissAssignmentUndo() {
         assignmentResetSnapshot = nil
-        canUndoAssignmentReset = false
     }
 
     private func applyAssignments(from source: MikroSettings) {
+        if hasProcess { panic() }
         var next = source
         next.pad_colors = settings.pad_colors
         next.pad_idle_brightness = settings.pad_idle_brightness

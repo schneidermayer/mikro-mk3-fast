@@ -19,14 +19,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Check Rust formatting
-        run: cargo fmt --all -- --check
-      - name: Test MIDI mapping and driver
-        run: cargo test --workspace --locked
-      - name: Test app behavior preferences
-        run: make check-app
-      - name: Build and sign locally
-        run: ./scripts/build-macos.sh
+      - run: make check
+      - run: make app
       - uses: actions/upload-artifact@v4
         with:
           name: Mikro-MK3-Lite-macOS-arm64

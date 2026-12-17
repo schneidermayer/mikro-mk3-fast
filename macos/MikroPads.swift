@@ -11,7 +11,7 @@ struct MikroPadsPage: View {
               ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        label("PAD WORKSPACE")
+                        overline("PAD WORKSPACE")
                         Spacer()
                         Text("\(model.selectedPads.count) selected").font(.system(size: 10)).foregroundStyle(Studio.muted)
                         Button("Select all") { model.selectedPads = Set(0..<16) }.buttonStyle(.plain).font(.system(size: 10, weight: .medium)).foregroundStyle(Studio.accent).padding(.leading, 5)
@@ -36,6 +36,8 @@ struct MikroPadsPage: View {
     private func pad(_ index: Int, height: CGFloat) -> some View {
         let number = MikroModel.physicalPad(index)
         let tint = Studio.palette[model.settings.pad_colors[index]]
+        let note = model.settings.notemaps[index]
+        let noteName = MikroModel.noteName(note)
         let selected = model.selectedPads.contains(index)
         let pressed = model.activePads.contains(number)
         let glowing = model.glowEnabled && pressed
@@ -48,10 +50,10 @@ struct MikroPadsPage: View {
                     else if selected { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
                 }.foregroundStyle(tint.opacity(0.9))
                 Spacer(minLength: 4)
-                Text(MikroModel.noteName(model.settings.notemaps[index])).font(.system(size: 20, weight: .semibold)).tracking(-0.5)
+                Text(noteName).font(.system(size: 20, weight: .semibold)).tracking(-0.5)
                 HStack(spacing: 3) {
                     Text("NOTE")
-                    Text(String(model.settings.notemaps[index]))
+                    Text(String(note))
                 }.font(.system(size: 8, weight: .medium, design: .monospaced)).tracking(0.8).foregroundStyle(tint.opacity(0.65)).padding(.top, 4)
             }
             .foregroundStyle(tint)
@@ -64,13 +66,13 @@ struct MikroPadsPage: View {
             .shadow(color: tint.opacity(glowing ? 0.5 : selected ? 0.06 : 0), radius: glowing ? 19 : 9)
             .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: glowing ? 0.06 : 0.3), value: glowing)
-        }.buttonStyle(.plain).accessibilityLabel("Pad \(number), \(MikroModel.noteName(model.settings.notemaps[index])), MIDI note \(model.settings.notemaps[index])")
+        }.buttonStyle(.plain).accessibilityLabel("Pad \(number), \(noteName), MIDI note \(note)")
     }
 
     private var themePicker: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                label("PALETTE STUDIO")
+                overline("PALETTE STUDIO")
                 Spacer()
                 Picker("Apply palette to", selection: $model.paletteUsesSelection) {
                     Text("All pads").tag(false)
@@ -78,33 +80,36 @@ struct MikroPadsPage: View {
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 152).controlSize(.mini)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 4), spacing: 7) {
-                ForEach(PadTheme.all) { item in theme(item.name, colors: item.swatches) }
+                ForEach(PadTheme.all) { theme($0) }
             }
         }.padding(12).background(Studio.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func theme(_ name: String, colors: [Int]) -> some View {
-        Button { model.applyTheme(name) } label: {
+    private func theme(_ theme: PadTheme) -> some View {
+        Button { model.applyTheme(theme) } label: {
             VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 2) { ForEach(Array(colors.enumerated()), id: \.offset) { _, color in RoundedRectangle(cornerRadius: 1.5).fill(Studio.palette[color]).frame(height: 6) } }
-                Text(name).font(.system(size: 10, weight: .medium))
+                HStack(spacing: 2) { ForEach(Array(theme.swatches.enumerated()), id: \.offset) { _, color in RoundedRectangle(cornerRadius: 1.5).fill(Studio.palette[color]).frame(height: 6) } }
+                Text(theme.name).font(.system(size: 10, weight: .medium))
             }.padding(8).frame(maxWidth: .infinity)
                 .background(Studio.inset, in: RoundedRectangle(cornerRadius: 7))
-        }.buttonStyle(.plain).accessibilityLabel("Apply \(name) palette").disabled(model.paletteUsesSelection && model.selectedPads.isEmpty)
+        }.buttonStyle(.plain).accessibilityLabel("Apply \(theme.name) palette").disabled(model.paletteUsesSelection && model.selectedPads.isEmpty)
     }
 
     private var padInspector: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        let tint = Studio.palette[model.settings.pad_colors[model.selectedPad]]
+        let selectedColor = model.selectedColor
+        let velocity = model.velocities[model.selectedPhysicalPad] ?? 0
+        return VStack(alignment: .leading, spacing: 22) {
             HStack {
-                label("PAD INSPECTOR")
+                overline("PAD INSPECTOR")
                 Spacer()
                 Image(systemName: "slider.horizontal.3").foregroundStyle(Studio.muted)
             }
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 9)
-                    .fill(Studio.palette[model.settings.pad_colors[model.selectedPad]].opacity(0.2))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Studio.palette[model.settings.pad_colors[model.selectedPad]].opacity(0.5)))
-                    .overlay(Text(model.selectedPads.count == 1 ? String(format: "%02d", model.selectedPhysicalPad) : "\(model.selectedPads.count)").font(.system(size: 19, weight: .medium, design: .monospaced)).foregroundStyle(Studio.palette[model.settings.pad_colors[model.selectedPad]]))
+                    .fill(tint.opacity(0.2))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(tint.opacity(0.5)))
+                    .overlay(Text(model.selectedPads.count == 1 ? String(format: "%02d", model.selectedPhysicalPad) : "\(model.selectedPads.count)").font(.system(size: 19, weight: .medium, design: .monospaced)).foregroundStyle(tint))
                     .frame(width: 49, height: 49)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(model.selectionTitle).font(.system(size: 19, weight: .semibold))
@@ -114,17 +119,17 @@ struct MikroPadsPage: View {
             separator
             if model.selectedPads.count == 1 {
               VStack(alignment: .leading, spacing: 11) {
-                label("MIDI NOTE")
+                overline("MIDI NOTE")
                 HStack {
                     Text(MikroModel.noteName(model.settings.notemaps[model.selectedPad])).font(.system(size: 25, weight: .medium)).tracking(-0.8)
                     Spacer()
-                    MIDIIntegerField(value: Binding(get: { model.settings.notemaps[model.selectedPad] }, set: { model.settings.notemaps[model.selectedPad] = $0 }), range: 0...127, label: "Pad \(model.selectedPhysicalPad) MIDI note")
+                    MIDIIntegerField(value: $model.settings.notemaps[model.selectedPad], range: 0...127, label: "Pad \(model.selectedPhysicalPad) MIDI note")
                 }.padding(12).background(Studio.inset, in: RoundedRectangle(cornerRadius: 9))
                 Text("MIDI number 0–127 · C3 = 60").font(.system(size: 10)).foregroundStyle(Studio.muted)
               }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    label("TRANSPOSE SELECTION")
+                    overline("TRANSPOSE SELECTION")
                     HStack(spacing: 6) {
                         ForEach([-12, -1, 1, 12], id: \.self) { amount in
                             Button { model.transposeSelection(amount) } label: {
@@ -137,7 +142,7 @@ struct MikroPadsPage: View {
                 }
             }
             VStack(alignment: .leading, spacing: 11) {
-                HStack { label("PAD COLOR"); Spacer(); Text(model.selectedColor.map { Studio.colorNames[$0] } ?? (model.selectedPads.isEmpty ? "None" : "Mixed")).font(.system(size: 10)).foregroundStyle(Studio.muted) }
+                HStack { overline("PAD COLOR"); Spacer(); Text(selectedColor.map { Studio.colorNames[$0] } ?? (model.selectedPads.isEmpty ? "None" : "Mixed")).font(.system(size: 10)).foregroundStyle(Studio.muted) }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 6), spacing: 10) {
                     ForEach(0..<18) { code in
                         Button {
@@ -145,8 +150,8 @@ struct MikroPadsPage: View {
                         } label: {
                             Circle().fill(Studio.palette[code]).frame(width: 23, height: 23)
                                 .overlay { if code == 0 { Image(systemName: "slash.circle").foregroundStyle(Studio.background).font(.system(size: 23)) } }
-                                .overlay { if model.selectedColor == code { Image(systemName: "checkmark").foregroundStyle(Studio.background).font(.system(size: 10, weight: .bold)) } }
-                                .padding(3).overlay(Circle().strokeBorder(model.selectedColor == code ? Studio.text.opacity(0.7) : .clear, lineWidth: 1))
+                                .overlay { if selectedColor == code { Image(systemName: "checkmark").foregroundStyle(Studio.background).font(.system(size: 10, weight: .bold)) } }
+                                .padding(3).overlay(Circle().strokeBorder(selectedColor == code ? Studio.text.opacity(0.7) : .clear, lineWidth: 1))
                         }.buttonStyle(.plain).help(Studio.colorNames[code]).accessibilityLabel(Studio.colorNames[code]).disabled(model.selectedPads.isEmpty)
                     }
                 }
@@ -154,9 +159,9 @@ struct MikroPadsPage: View {
             }
             separator
             VStack(alignment: .leading, spacing: 12) {
-                HStack { label("LAST VELOCITY"); Spacer(); Text(String(model.velocities[model.selectedPhysicalPad] ?? 0)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Studio.accent) }
+                HStack { overline("LAST VELOCITY"); Spacer(); Text(String(velocity)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Studio.accent) }
                 GeometryReader { geometry in
-                    Capsule().fill(Studio.line).overlay(alignment: .leading) { Capsule().fill(Studio.accent).frame(width: geometry.size.width * Double(model.velocities[model.selectedPhysicalPad] ?? 0) / 127) }
+                    Capsule().fill(Studio.line).overlay(alignment: .leading) { Capsule().fill(Studio.accent).frame(width: geometry.size.width * Double(velocity) / 127) }
                 }.frame(height: 4)
             }
             Spacer(minLength: 0)
@@ -167,7 +172,6 @@ struct MikroPadsPage: View {
         }.padding(24)
     }
 
-    private func label(_ text: String) -> some View { Text(text).font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(Studio.muted) }
 
     private var separator: some View { Rectangle().fill(Studio.line).frame(height: 1) }
 }

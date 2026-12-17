@@ -1,5 +1,3 @@
-use hidapi::{HidDevice, HidResult};
-
 const HEADER_HI: [u8; 9] = [0xe0, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x02, 0x00];
 const HEADER_LO: [u8; 9] = [0xe0, 0x00, 0x00, 0x02, 0x00, 0x80, 0x00, 0x02, 0x00];
 
@@ -7,36 +5,26 @@ pub struct Screen {
     buffer: [u8; 512],
 }
 
-impl Screen {
-    #[allow(clippy::new_without_default, reason = "intentional")]
-    pub fn new() -> Self {
+impl Default for Screen {
+    fn default() -> Self {
         Self {
             buffer: [0xff; 512],
         }
     }
+}
 
+impl Screen {
     pub fn reset(&mut self) {
         self.buffer.fill(0xff);
     }
 
-    #[allow(dead_code)]
-    pub fn get(&self, i: usize, j: usize) -> bool {
-        let chunk = i / 8;
-        let imod = i % 8;
-        let idx = chunk * 128 + j;
-        let val = self.buffer[idx] & (1 << imod);
-        val == 0
-    }
-
-    pub fn set(&mut self, i: usize, j: usize, val: bool) {
-        let chunk = i / 8;
-        let imod: u8 = (i % 8) as u8;
-        let idx = chunk * 128 + j;
-        let mask: u8 = 1 << imod;
-        if val {
-            self.buffer[idx] &= !mask;
+    pub fn set(&mut self, row: usize, column: usize, lit: bool) {
+        let byte = &mut self.buffer[row / 8 * 128 + column];
+        let mask = 1 << (row % 8);
+        if lit {
+            *byte &= !mask;
         } else {
-            self.buffer[idx] |= mask;
+            *byte |= mask;
         }
     }
 
@@ -47,12 +35,5 @@ impl Screen {
         reports[1][..9].copy_from_slice(&HEADER_LO);
         reports[1][9..].copy_from_slice(&self.buffer[256..]);
         reports
-    }
-
-    pub fn write(&self, h: &HidDevice) -> HidResult<()> {
-        for report in self.reports() {
-            h.write(&report)?;
-        }
-        Ok(())
     }
 }

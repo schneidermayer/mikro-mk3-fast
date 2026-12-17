@@ -1,4 +1,3 @@
-// Compiled by make check-app. Preview mode keeps user settings and MIDI untouched.
 import AppKit
 
 @MainActor private final class AssignmentWindow: NSWindow {
@@ -28,6 +27,9 @@ import AppKit
         precondition(partial.encoder_alternate.cc == 75 && partial.encoder_alternate.step == 1)
         precondition(partial.encoder_alternate.initial == 64 && partial.touch_strip_alternate.cc == 1)
         for json in [
+            #"{"encoder_min":70,"encoder_max":60}"#,
+            #"{"encoder_step":0}"#,
+            #"{"touch_strip_mode":"invalid"}"#,
             #"{"encoder_switch_button":-1}"#,
             #"{"encoder_switch_button":40}"#,
             #"{"touch_strip_switch_button":40}"#,
@@ -41,9 +43,7 @@ import AppKit
             #"{"touch_strip_alternate":{"cc":128}}"#,
             #"{"touch_strip_alternate":{"mode":"invalid"}}"#
         ] {
-            var rejected = false
-            do { _ = try decode(json) } catch { rejected = true }
-            precondition(rejected, "Accepted invalid assignment: \(json)")
+            precondition((try? decode(json)) == nil, "Accepted invalid assignment: \(json)")
         }
         _ = try decode(#"{"encoder_switch_button":0,"touch_strip_switch_button":39}"#)
 
@@ -90,8 +90,9 @@ import AppKit
         let window = AssignmentWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
         model.appBehavior.attach(window: window)
         func emit(_ event: [String: Any]) throws {
-            let data = try JSONSerialization.data(withJSONObject: event)
-            model.consumeOutput(String(decoding: data, as: UTF8.self) + "\n")
+            var data = try JSONSerialization.data(withJSONObject: event)
+            data.append(10)
+            model.consumeOutput(data)
         }
         func assignment(_ alternate: Bool, value: Int = 83) -> [String: Any] {
             ["type": "assignment", "encoder_alternate": alternate, "touch_strip_alternate": alternate,
@@ -160,11 +161,13 @@ import AppKit
         model.settings.pad_idle_brightness = 2
         let beforeReset = model.settings
         model.resetAssignments()
+        precondition(model.canUndoAssignmentReset)
         precondition(model.settings.encoder_switch_button == nil && model.settings.touch_strip_switch_button == nil)
         precondition(model.settings.encoder_alternate == MikroSettings().encoder_alternate)
         precondition(model.settings.touch_strip_alternate == MikroSettings().touch_strip_alternate)
         precondition(model.settings.pad_colors == beforeReset.pad_colors && model.settings.pad_idle_brightness == 2)
         model.undoAssignmentReset()
+        precondition(!model.canUndoAssignmentReset)
         precondition(model.settings == beforeReset, "Undo must restore switch buttons and both assignments")
 
         print("Assignment checks passed: legacy presets, validation, independent mappings, preset round trips, live switching, background snapshots, activity, panic, reset/undo.")

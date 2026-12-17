@@ -1,5 +1,4 @@
 use crate::controls::Buttons;
-use hidapi::{HidDevice, HidResult};
 use num_derive::FromPrimitive;
 
 #[derive(FromPrimitive, Debug, Clone, Copy, PartialEq)]
@@ -36,22 +35,19 @@ pub struct Lights {
     status: [u8; 80],
 }
 
-impl Lights {
-    #[allow(clippy::new_without_default, reason = "intentional")]
-    pub fn new() -> Self {
+impl Default for Lights {
+    fn default() -> Self {
         Self { status: [0; 80] }
     }
+}
 
+impl Lights {
     pub fn reset(&mut self) {
         self.status.fill(0);
     }
 
     pub fn get_button(&self, id: Buttons) -> Brightness {
-        num::FromPrimitive::from_u8(self.status[id as usize]).unwrap()
-    }
-
-    pub fn button_has_light(&self, id: Buttons) -> bool {
-        !matches!(id, Buttons::EncoderTouch | Buttons::EncoderPress)
+        num_traits::FromPrimitive::from_u8(self.status[id as usize]).unwrap()
     }
 
     pub fn set_button(&mut self, id: Buttons, b: Brightness) {
@@ -62,42 +58,28 @@ impl Lights {
         self.status[55 + id] = b as u8;
     }
 
-    pub fn set_pad(&mut self, id: usize, c: PadColors, b: Brightness) {
-        let val = match b {
+    pub fn set_pad(&mut self, id: usize, color: PadColors, brightness: Brightness) {
+        self.status[39 + id] = match brightness {
             Brightness::Off => 0,
-            _ => {
-                let c = c as u8;
-                let b = b as u8;
-                (c << 2) + (b & 0b11)
-            }
+            _ => (color as u8) << 2 | (brightness as u8 & 3),
         };
-        self.status[39 + id] = val;
     }
 
     pub fn get_pad(&self, id: usize) -> (PadColors, Brightness) {
-        let val = self.status[39 + id];
-        let color: PadColors = num::FromPrimitive::from_u8(val >> 2).unwrap();
-        let b = match val {
-            0..=3 => Brightness::Off,
-            _ => match val % 4 {
-                0 => Brightness::Dim,
-                1 => Brightness::Dim,
-                2 => Brightness::Normal,
-                3 => Brightness::Bright,
-                _ => Brightness::Off,
-            },
+        let value = self.status[39 + id];
+        let color = num_traits::FromPrimitive::from_u8(value >> 2).unwrap();
+        let brightness = match value & 3 {
+            _ if color == PadColors::Off => Brightness::Off,
+            2 => Brightness::Normal,
+            3 => Brightness::Bright,
+            _ => Brightness::Dim,
         };
-        (color, b)
+        (color, brightness)
     }
 
     pub fn report(&self) -> [u8; 81] {
         let mut report = [0x80; 81];
         report[1..].copy_from_slice(&self.status);
         report
-    }
-
-    pub fn write(&self, h: &HidDevice) -> HidResult<()> {
-        h.write(&self.report())?;
-        Ok(())
     }
 }

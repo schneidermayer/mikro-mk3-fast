@@ -1,5 +1,3 @@
-// swiftc -parse-as-library macos/MikroLoginItem.swift scripts/check-login-item.swift -o target/swift-checks/login-item
-// target/swift-checks/login-item
 import AppKit
 import ServiceManagement
 

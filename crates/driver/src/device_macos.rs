@@ -358,7 +358,7 @@ pub(crate) struct DeviceLoop {
     pump: EventPump,
     candidates: Vec<Candidate>,
     active: Option<OpenedDevice>,
-    pending: VecDeque<DriverEvent>,
+    initial: Option<DriverEvent>,
     generation: u64,
     prefer_command: bool,
 }
@@ -384,7 +384,7 @@ impl DeviceLoop {
             pump,
             candidates: Vec::new(),
             active: None,
-            pending: VecDeque::new(),
+            initial: None,
             generation: 0,
             prefer_command: true,
         };
@@ -417,12 +417,11 @@ impl DeviceLoop {
                 }
             }
         }
-        let initial = result.try_connect().unwrap_or_else(|| {
-            DriverEvent::ConnectionError(
+        result.initial = result.try_connect().or_else(|| {
+            Some(DriverEvent::ConnectionError(
                 "Maschine Mikro MK3 not found. Connect the controller to USB.".into(),
-            )
+            ))
         });
-        result.pending.push_back(initial);
         Ok(result)
     }
 
@@ -467,38 +466,30 @@ impl DeviceLoop {
         }
     }
 
-    pub(crate) fn next_event(
-        &mut self,
-        timeout: Option<Duration>,
-    ) -> DriverResult<Option<DriverEvent>> {
-        let started = Instant::now();
-        // Service native notifications even while stdin continuously queues commands.
+    pub(crate) fn next_event(&mut self, deadline: Option<Instant>) -> Option<DriverEvent> {
+        // Service USB notifications even while stdin continuously queues commands.
         self.pump.poll_sources();
+        if let Some(event) = self.initial.take() {
+            return Some(event);
+        }
         loop {
-            if let Some(event) = self.pending.pop_front() {
-                return Ok(Some(event));
-            }
             if self.prefer_command
                 && let Ok(event) = self.pump.receiver.try_recv()
             {
                 self.prefer_command = false;
-                return Ok(Some(event));
+                return Some(event);
             }
-            if let Some(event) = self.take_native_event() {
+            if let Some(event) = self.take_native_event().or_else(|| self.try_connect()) {
                 self.prefer_command = true;
-                return Ok(Some(event));
-            }
-            if let Some(event) = self.try_connect() {
-                self.prefer_command = true;
-                return Ok(Some(event));
+                return Some(event);
             }
             if let Ok(event) = self.pump.receiver.try_recv() {
                 self.prefer_command = false;
-                return Ok(Some(event));
+                return Some(event);
             }
-            let remaining = timeout.map(|limit| limit.saturating_sub(started.elapsed()));
+            let remaining = deadline.map(|end| end.saturating_duration_since(Instant::now()));
             if remaining == Some(Duration::ZERO) {
-                return Ok(None);
+                return None;
             }
             self.pump.wait(remaining);
         }
@@ -689,7 +680,7 @@ mod tests {
         // This impossible USB ID cannot seize a real user's Mikro during tests.
         let mut devices = DeviceLoop::matching(-1, -1).unwrap();
         assert!(matches!(
-            devices.next_event(Some(Duration::ZERO)).unwrap(),
+            devices.next_event(Some(Instant::now())),
             Some(DriverEvent::ConnectionError(_))
         ));
         assert!(!devices.is_connected());
@@ -702,7 +693,7 @@ mod tests {
         });
         let started = Instant::now();
         assert!(
-            matches!(devices.next_event(None).unwrap(), Some(DriverEvent::ConnectionError(message)) if message == "test wake")
+            matches!(devices.next_event(None), Some(DriverEvent::ConnectionError(message)) if message == "test wake")
         );
         assert!(started.elapsed() >= Duration::from_millis(20));
         assert!(started.elapsed() < Duration::from_secs(2));
@@ -712,10 +703,10 @@ mod tests {
     #[test]
     fn no_device_wait_obeys_deadline_and_sender_rejects_after_teardown() {
         let mut devices = DeviceLoop::matching(-1, -1).unwrap();
-        devices.next_event(Some(Duration::ZERO)).unwrap();
+        devices.next_event(Some(Instant::now())).unwrap();
         let timeout = Duration::from_millis(30);
         let started = Instant::now();
-        assert!(devices.next_event(Some(timeout)).unwrap().is_none());
+        assert!(devices.next_event(Some(started + timeout)).is_none());
         assert!(started.elapsed() >= timeout);
         let sender = devices.sender();
         drop(devices);

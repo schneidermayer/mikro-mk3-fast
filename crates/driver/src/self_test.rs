@@ -6,11 +6,11 @@ use std::{thread, time};
 
 pub(crate) fn self_test(
     write: impl Fn(&[u8]) -> DriverResult<()>,
-    screen: &mut Screen,
     lights: &mut Lights,
 ) -> DriverResult<()> {
+    let mut screen = Screen::default();
     for (position, digit) in [1, 3, 3, 7].into_iter().enumerate() {
-        Font::write_digit(screen, 0, position * 32, digit, 4);
+        Font::write_digit(&mut screen, 0, position * 32, digit, 4);
         for report in screen.reports() {
             write(&report)?;
         }
@@ -21,7 +21,7 @@ pub(crate) fn self_test(
 
     let brightnesses = [Brightness::Bright, Brightness::Normal, Brightness::Dim];
     for i in 0..39 {
-        let button = num::FromPrimitive::from_u32(i).unwrap();
+        let button = num_traits::FromPrimitive::from_u32(i).unwrap();
         for brightness in brightnesses {
             lights.set_button(button, brightness);
             write(&lights.report())?;
@@ -29,7 +29,7 @@ pub(crate) fn self_test(
     }
     for i in 0..16 {
         for brightness in brightnesses {
-            let color: PadColors = num::FromPrimitive::from_usize(
+            let color: PadColors = num_traits::FromPrimitive::from_usize(
                 i + 1 + usize::from(brightness == Brightness::Bright),
             )
             .unwrap();

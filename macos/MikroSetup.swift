@@ -6,7 +6,7 @@ struct MikroButtonsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
-                HStack { label("39 BUTTON MAPPINGS"); Spacer(); Text("Press → 127  ·  Release → 0").font(.system(size: 11)).foregroundStyle(Studio.muted) }
+                HStack { overline("39 BUTTON MAPPINGS"); Spacer(); Text("Press → 127  ·  Release → 0").font(.system(size: 11)).foregroundStyle(Studio.muted) }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                     ForEach(0..<39) { index in
                         VStack(alignment: .leading, spacing: 13) {
@@ -23,7 +23,7 @@ struct MikroButtonsPage: View {
                                 HStack {
                                     Text("CC").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(Studio.muted)
                                     Spacer()
-                                    MIDIIntegerField(value: Binding(get: { model.settings.button_ccs[index] }, set: { model.settings.button_ccs[index] = $0 }), range: 0...127, label: "\(MikroModel.buttonNames[index]) MIDI CC")
+                                    MIDIIntegerField(value: $model.settings.button_ccs[index], range: 0...127, label: "\(MikroModel.buttonNames[index]) MIDI CC")
                                 }
                             }
                         }.padding(12).background(model.activeButtons.contains(index) ? Studio.accent.opacity(0.10) : Studio.surface, in: RoundedRectangle(cornerRadius: 9))
@@ -33,8 +33,6 @@ struct MikroButtonsPage: View {
             }.padding(28)
         }
     }
-
-    private func label(_ text: String) -> some View { Text(text).font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(Studio.muted) }
 }
 
 struct MikroSetupPage: View {
@@ -46,16 +44,10 @@ struct MikroSetupPage: View {
                 appBehaviorCard
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 22) {
-                        label("MIDI & HARDWARE")
+                        overline("MIDI & HARDWARE")
                         HStack { Text("MIDI channel"); Spacer(); MIDIIntegerField(value: $model.settings.midi_channel, range: 1...16, label: "MIDI channel") }
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Pad brightness · idle")
-                            Picker("Brightness", selection: $model.settings.pad_idle_brightness) { Text("Off").tag(0); Text("Low").tag(1); Text("Medium").tag(2); Text("High").tag(3) }.pickerStyle(.segmented).labelsHidden()
-                        }
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Pad brightness · on press")
-                            Picker("On press brightness", selection: $model.settings.pad_active_brightness) { Text("Off").tag(0); Text("Low").tag(1); Text("Medium").tag(2); Text("High").tag(3) }.pickerStyle(.segmented).labelsHidden()
-                        }
+                        brightness("Pad brightness · idle", $model.settings.pad_idle_brightness)
+                        brightness("Pad brightness · on press", $model.settings.pad_active_brightness)
                         Toggle("Pad glow in this app", isOn: $model.glowEnabled).toggleStyle(.switch).controlSize(.small)
                         Toggle("Polyphonic aftertouch", isOn: $model.settings.poly_aftertouch).toggleStyle(.switch).controlSize(.small)
                         Button { model.panic() } label: {
@@ -66,7 +58,7 @@ struct MikroSetupPage: View {
                         Text("Settings save automatically.").font(.system(size: 11)).foregroundStyle(Studio.muted)
                     }.padding(22).frame(maxWidth: .infinity).background(Studio.surface, in: RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 18) {
-                        label("GET STARTED")
+                        overline("GET STARTED")
                         helpStep("1", "Connect USB", "Close other controller software.")
                         helpStep("2", "Enable MIDI input", "Select “\(model.settings.port_name)” in your music app.")
                         helpStep("3", "Load an instrument", "Load a drum kit or synth. Mikro MK3 Lite sends MIDI, not audio.")
@@ -84,11 +76,11 @@ struct MikroSetupPage: View {
                         .buttonStyle(.bordered).controlSize(.small).accessibilityLabel("Reset MIDI assignments")
                 }.padding(19).background(Studio.accent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack { label("LIVE ACTIVITY"); Spacer(); Button("Clear") { model.activity = [] }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Studio.muted) }
+                    HStack { overline("LIVE ACTIVITY"); Spacer(); Button("Clear") { model.activity = [] }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Studio.muted) }
                     if model.activity.isEmpty {
                         Text("No MIDI activity yet.").font(.system(size: 12)).foregroundStyle(Studio.muted).padding(.vertical, 18)
                     } else {
-                        ForEach(model.activity.prefix(12)) { item in
+                        ForEach(model.activity) { item in
                             HStack(spacing: 16) {
                                 Text(item.time, style: .time).font(.system(size: 10, design: .monospaced)).foregroundStyle(Studio.muted)
                                 Text(item.text).font(.system(size: 11, design: .monospaced)).lineLimit(2)
@@ -105,6 +97,18 @@ struct MikroSetupPage: View {
             }.padding(28)
         }
         .onAppear { model.loginItem.refresh() }
+    }
+
+    private func brightness(_ title: String, _ value: Binding<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+            Picker(title, selection: value) {
+                Text("Off").tag(0)
+                Text("Low").tag(1)
+                Text("Medium").tag(2)
+                Text("High").tag(3)
+            }.pickerStyle(.segmented).labelsHidden()
+        }
     }
 
     private var appBehaviorCard: some View {
@@ -181,6 +185,4 @@ struct MikroSetupPage: View {
             }
         }
     }
-
-    private func label(_ text: String) -> some View { Text(text).font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(Studio.muted) }
 }

@@ -1,5 +1,3 @@
-// swiftc -parse-as-library macos/MikroAppBehavior.swift macos/MikroLoginItem.swift macos/MikroModel.swift scripts/check-background.swift -o target/swift-checks/background
-// target/swift-checks/background
 import AppKit
 
 // No window is ordered onscreen. Synthetic window state lets the actual delegate
@@ -26,8 +24,9 @@ import AppKit
         model.appBehavior.attach(window: window)
 
         func emit(_ event: [String: Any]) throws {
-            let data = try JSONSerialization.data(withJSONObject: event)
-            model.consumeOutput(String(decoding: data, as: UTF8.self) + "\n")
+            var data = try JSONSerialization.data(withJSONObject: event)
+            data.append(10)
+            model.consumeOutput(data)
         }
         let padPress: [String: Any] = ["type": "pad", "pad": 2, "pressed": true, "velocity": 96, "note": 37]
         let buttonPress: [String: Any] = ["type": "button", "button": 4, "pressed": true, "cc": 24]
@@ -104,6 +103,12 @@ import AppKit
         window.reportedVisible = false
         window.notifyOcclusion()
         precondition(!model.appBehavior.editorVisible)
+
+        let split = Data(#"{"type":"error","message":"Mikro 🎹"}"#.utf8)
+        let boundary = split.firstIndex(of: 0xf0)! + 1
+        model.consumeOutput(split[..<boundary])
+        model.consumeOutput(split[boundary...] + [10])
+        precondition(model.statusMessage == "Mikro 🎹", "A split UTF-8 character must survive a pipe read")
 
         print("Background checks passed: hidden input suppression, status/errors, snapshots, occlusion, minimization, close, held-pad feedback.")
     }

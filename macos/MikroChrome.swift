@@ -14,7 +14,7 @@ struct MikroSidebar: View {
                 }
             }.padding(.top, 44).padding(.bottom, 42)
 
-            label("WORKSPACE").padding(.bottom, 14)
+            overline("WORKSPACE").padding(.bottom, 14)
             ForEach(Workspace.allCases, id: \.self) { item in
                 Button { model.workspace = item } label: {
                     HStack(spacing: 11) {
@@ -29,7 +29,7 @@ struct MikroSidebar: View {
                 }.buttonStyle(.plain).accessibilityLabel(item.rawValue).padding(.bottom, 5)
             }
             Spacer(minLength: 28)
-            label("CONTROLLER").padding(.leading, 10).padding(.bottom, 10)
+            overline("CONTROLLER").padding(.leading, 10).padding(.bottom, 10)
             controllerCard
             VStack(spacing: 4) {
                 Menu {
@@ -79,7 +79,7 @@ struct MikroSidebar: View {
                     .foregroundStyle(model.connected ? Studio.accent : Studio.muted)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Button { if model.hasProcess { model.stop() } else { model.start() } } label: {
+                Button { model.toggleDriver() } label: {
                     Image(systemName: model.hasProcess ? "stop.fill" : "play.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .frame(width: 28, height: 28)
@@ -111,8 +111,6 @@ struct MikroSidebar: View {
             ForEach(0..<9) { i in RoundedRectangle(cornerRadius: 1.7).fill(Studio.accent.opacity(i == 2 || i == 5 ? 0.35 : 1)).frame(width: 7, height: 7) }
         }.frame(width: 27)
     }
-
-    private func label(_ text: String) -> some View { Text(text).font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(Studio.muted) }
 }
 
 private struct SidebarActionStyle: ButtonStyle {

@@ -17,7 +17,6 @@ use clap::Parser;
 use config::Config;
 use hidapi::{HidApi, HidDevice};
 use maschine_library::lights::Lights;
-use maschine_library::screen::Screen;
 use midir::os::unix::VirtualOutput;
 use midir::{MidiOutput, MidiOutputConnection};
 use serde::Deserialize;
@@ -28,6 +27,7 @@ use std::time::{Duration, Instant};
 type DriverResult<T> = Result<T, Box<dyn Error>>;
 type DriverCommand = Result<Command, String>;
 const DEVICE_NAME: &str = "Maschine Mikro MK3";
+
 #[derive(Debug)]
 pub(crate) enum DriverEvent {
     Command(DriverCommand),
@@ -38,33 +38,28 @@ pub(crate) enum DriverEvent {
 }
 
 #[derive(Parser, Debug)]
-#[clap(name = "Mikro MK3 Lite", version = env!("CARGO_PKG_VERSION"), author = env!("CARGO_PKG_AUTHORS"))]
+#[command(name = "Mikro MK3 Lite", version, author)]
 struct Args {
-    #[clap(short, long, help = "Load settings from a JSON or TOML file")]
+    /// Load settings from a JSON or TOML file
+    #[arg(short, long)]
     config: Option<String>,
-    #[clap(long, help = "Open the matching HID device without writes or MIDI")]
+    /// Open the HID device without writing to it or sending MIDI
+    #[arg(long)]
     probe: bool,
-    #[clap(
-        long,
-        help = "Exit after this many seconds, releasing notes and resetting lights"
-    )]
+    /// Exit after this many seconds, releasing notes and resetting lights
+    #[arg(long)]
     duration: Option<u64>,
-    #[clap(long, help = "Run the upstream LED and display self-test at startup")]
+    /// Test LEDs and display at startup
+    #[arg(long)]
     self_test: bool,
-    #[clap(
-        long,
-        help = "Write newline-delimited JSON events to stdout; read JSON commands from stdin"
-    )]
+    /// Write JSON events to stdout and read commands from stdin, one per line
+    #[arg(long)]
     json: bool,
-    #[clap(
-        long,
-        help = "Wait for the controller and reconnect after it is unplugged"
-    )]
+    /// Wait for the controller and reconnect after unplugging
+    #[arg(long)]
     wait: bool,
-    #[clap(
-        long,
-        help = "Send status and errors only until UI observation is enabled"
-    )]
+    /// Send only status and errors until observation starts
+    #[arg(long)]
     quiet_events: bool,
 }
 
@@ -83,15 +78,13 @@ struct Reporter {
 
 impl Reporter {
     fn emit(&self, event: &Event) -> io::Result<()> {
-        let stdout = io::stdout();
-        let mut stdout = stdout.lock();
+        let mut stdout = io::stdout().lock();
         if self.json {
             serde_json::to_writer(&mut stdout, event)?;
             writeln!(stdout)?;
         } else {
             match event {
                 Event::Status { message, .. } => writeln!(stdout, "{message}")?,
-                Event::Error { .. } => {} // Error details are always written to stderr.
                 other => writeln!(stdout, "{other:?}")?,
             }
         }
@@ -128,13 +121,16 @@ fn main() {
 }
 
 fn run(args: &Args, reporter: &Reporter) -> DriverResult<()> {
-    let mut cfg = Config::builder();
-    if let Some(path) = &args.config {
-        cfg = cfg.add_source(config::File::with_name(path));
-    }
-    let settings = Settings::from_config(cfg.build()?)?;
+    let settings = if let Some(path) = &args.config {
+        let config = Config::builder()
+            .add_source(config::File::with_name(path))
+            .build()?;
+        Settings::from_config(config)?
+    } else {
+        Settings::default()
+    };
     if args.probe {
-        let _device = open_device(&mut HidApi::new()?)?;
+        let _device = open_device()?;
         reporter.status("connected", "Opened Maschine Mikro MK3 (USB 17cc:1700). Probe complete: no output reports sent and no MIDI source created.", &settings.port_name)?;
         return Ok(());
     }
@@ -148,15 +144,14 @@ fn run(args: &Args, reporter: &Reporter) -> DriverResult<()> {
     let output = MidiOutput::new(&settings.client_name)?;
     let mut port = output.create_virtual(&settings.port_name)?;
     let mut engine = Engine::new(settings);
-    engine.set_observing(!args.quiet_events);
-    let mut observing = !args.quiet_events;
+    engine.observing = !args.quiet_events;
     command_reader(args.json, device.sender());
-    let mut lights = Lights::new();
+    let mut lights = Lights::default();
     let mut last_lights = None;
     let deadline = args
         .duration
         .map(|seconds| Instant::now() + Duration::from_secs(seconds));
-    let mut self_test_done = false;
+    let mut run_self_test = args.self_test;
     reporter.status(
         "connecting",
         format!(
@@ -167,16 +162,11 @@ fn run(args: &Args, reporter: &Reporter) -> DriverResult<()> {
     )?;
 
     let result: DriverResult<()> = (|| {
-        loop {
-            let timeout = deadline.map(|end| end.saturating_duration_since(Instant::now()));
-            if timeout == Some(Duration::ZERO) {
-                break;
-            }
-            // On macOS this blocks in the native event loop until USB activity,
-            // a command, a signal, or the explicitly requested duration expires.
-            let Some(event) = device.next_event(timeout)? else {
+        while deadline.is_none_or(|end| Instant::now() < end) {
+            let Some(event) = device.next_event(deadline) else {
                 break;
             };
+            let connected = matches!(event, DriverEvent::Connected);
             let effects = match event {
                 DriverEvent::Command(Err(message)) => {
                     reporter.error(message)?;
@@ -184,8 +174,7 @@ fn run(args: &Args, reporter: &Reporter) -> DriverResult<()> {
                 }
                 DriverEvent::Command(Ok(Command::Stop {})) => break,
                 DriverEvent::Command(Ok(Command::Observe { enabled })) => {
-                    observing = enabled;
-                    engine.set_observing(enabled);
+                    engine.observing = enabled;
                     if enabled {
                         reporter.emit(&engine.snapshot())?;
                     }
@@ -207,60 +196,38 @@ fn run(args: &Args, reporter: &Reporter) -> DriverResult<()> {
                 }
                 DriverEvent::Connected => {
                     last_lights = None;
-                    if args.self_test && !self_test_done {
-                        if let Err(error) = self_test::self_test(
-                            |report| device.write(report),
-                            &mut Screen::new(),
-                            &mut lights,
-                        ) {
+                    if run_self_test {
+                        if let Err(error) =
+                            self_test::self_test(|report| device.write(report), &mut lights)
+                        {
                             device.disconnect();
                             report_disconnected(
                                 &mut engine,
                                 &mut port,
                                 reporter,
-                                &error.to_string(),
+                                error,
+                                args.wait,
                             )?;
-                            if !args.wait {
-                                return Err(error);
-                            }
                             continue;
                         }
-                        self_test_done = true;
+                        run_self_test = false;
                     }
-                    engine.paint(&mut lights);
-                    if let Err(error) = write_lights(&device, &lights, &mut last_lights) {
-                        device.disconnect();
-                        report_disconnected(&mut engine, &mut port, reporter, &error.to_string())?;
-                        if !args.wait {
-                            return Err(error);
-                        }
-                        continue;
+                    Effects {
+                        lights_changed: true,
+                        ..Effects::default()
                     }
-                    reporter.status(
-                        "connected",
-                        format!(
-                            "{DEVICE_NAME} connected. MIDI source: {}",
-                            engine.settings.port_name
-                        ),
-                        &engine.settings.port_name,
-                    )?;
-                    if observing {
-                        reporter.emit(&engine.snapshot())?;
-                    }
-                    continue;
                 }
                 DriverEvent::Disconnected(message) | DriverEvent::ConnectionError(message) => {
-                    last_lights = None;
-                    report_disconnected(&mut engine, &mut port, reporter, &message)?;
-                    if !args.wait {
-                        return Err(message.into());
-                    }
+                    report_disconnected(
+                        &mut engine,
+                        &mut port,
+                        reporter,
+                        message.into(),
+                        args.wait,
+                    )?;
                     continue;
                 }
                 DriverEvent::Report { data, len } => {
-                    if !device.is_connected() {
-                        continue;
-                    }
                     let Some(report) = data.get(..len).and_then(parse_report) else {
                         continue;
                     };
@@ -273,11 +240,19 @@ fn run(args: &Args, reporter: &Reporter) -> DriverResult<()> {
                 engine.paint(&mut lights);
                 if let Err(error) = write_lights(&device, &lights, &mut last_lights) {
                     device.disconnect();
-                    last_lights = None;
-                    report_disconnected(&mut engine, &mut port, reporter, &error.to_string())?;
-                    if !args.wait {
-                        return Err(error);
-                    }
+                    report_disconnected(&mut engine, &mut port, reporter, error, args.wait)?;
+                    continue;
+                }
+            }
+            if connected {
+                let port_name = &engine.settings.port_name;
+                reporter.status(
+                    "connected",
+                    format!("{DEVICE_NAME} connected. MIDI source: {port_name}"),
+                    port_name,
+                )?;
+                if engine.observing {
+                    reporter.emit(&engine.snapshot())?;
                 }
             }
         }
@@ -321,21 +296,29 @@ fn report_disconnected(
     engine: &mut Engine,
     port: &mut MidiOutputConnection,
     reporter: &Reporter,
-    message: &str,
+    error: Box<dyn Error>,
+    wait: bool,
 ) -> DriverResult<()> {
     deliver(engine.panic(), port, reporter)?;
-    reporter.status("disconnected", message, &engine.settings.port_name)?;
-    reporter.error(message)?;
+    reporter.status(
+        "disconnected",
+        error.to_string(),
+        &engine.settings.port_name,
+    )?;
+    if !wait {
+        return Err(error);
+    }
+    reporter.error(error.to_string())?;
     Ok(())
 }
 
-fn open_device(api: &mut HidApi) -> DriverResult<HidDevice> {
-    api.refresh_devices()?;
+fn open_device() -> DriverResult<HidDevice> {
+    let api = HidApi::new()?;
     let info = api
         .device_list()
         .find(|info| info.vendor_id() == 0x17cc && info.product_id() == 0x1700)
         .ok_or("Maschine Mikro MK3 not found. Connect the controller to USB.")?;
-    Ok(info.open_device(api)?)
+    Ok(info.open_device(&api)?)
 }
 
 fn deliver(

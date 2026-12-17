@@ -1,18 +1,16 @@
 //! Portable hidapi fallback. The shipped macOS app uses native callbacks instead.
 use crate::{DriverEvent, DriverResult, open_device};
-use hidapi::{HidApi, HidDevice};
-use std::collections::VecDeque;
+use hidapi::HidDevice;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub(crate) type EventSender = mpsc::Sender<DriverEvent>;
 
 pub(crate) struct DeviceLoop {
-    api: HidApi,
     device: Option<HidDevice>,
     sender: EventSender,
     commands: mpsc::Receiver<DriverEvent>,
-    pending: VecDeque<DriverEvent>,
+    pending: Option<DriverEvent>,
     next_attempt: Instant,
     last_error: Option<String>,
 }
@@ -21,11 +19,10 @@ impl DeviceLoop {
     pub(crate) fn new() -> DriverResult<Self> {
         let (sender, commands) = mpsc::channel();
         let mut driver = Self {
-            api: HidApi::new()?,
             device: None,
             sender,
             commands,
-            pending: VecDeque::new(),
+            pending: None,
             next_attempt: Instant::now(),
             last_error: None,
         };
@@ -36,22 +33,22 @@ impl DeviceLoop {
     pub(crate) fn sender(&self) -> EventSender {
         self.sender.clone()
     }
+
     pub(crate) fn is_connected(&self) -> bool {
         self.device.is_some()
     }
 
     fn connect(&mut self) {
-        match open_device(&mut self.api) {
+        match open_device() {
             Ok(device) => {
                 self.device = Some(device);
                 self.last_error = None;
-                self.pending.push_back(DriverEvent::Connected);
+                self.pending = Some(DriverEvent::Connected);
             }
             Err(error) => {
                 let message = error.to_string();
                 if self.last_error.as_ref() != Some(&message) {
-                    self.pending
-                        .push_back(DriverEvent::ConnectionError(message.clone()));
+                    self.pending = Some(DriverEvent::ConnectionError(message.clone()));
                     self.last_error = Some(message);
                 }
                 self.next_attempt = Instant::now() + Duration::from_millis(500);
@@ -59,22 +56,18 @@ impl DeviceLoop {
         }
     }
 
-    pub(crate) fn next_event(
-        &mut self,
-        timeout: Option<Duration>,
-    ) -> DriverResult<Option<DriverEvent>> {
-        let deadline = timeout.map(|timeout| Instant::now() + timeout);
+    pub(crate) fn next_event(&mut self, deadline: Option<Instant>) -> Option<DriverEvent> {
         loop {
-            if let Some(event) = self.pending.pop_front() {
-                return Ok(Some(event));
+            if let Some(event) = self.pending.take() {
+                return Some(event);
             }
             if let Ok(command) = self.commands.try_recv() {
-                return Ok(Some(command));
+                return Some(command);
             }
             let remaining =
                 deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
             if remaining == Some(Duration::ZERO) {
-                return Ok(None);
+                return None;
             }
             if let Some(device) = &self.device {
                 let mut data = [0; 64];
@@ -83,10 +76,10 @@ impl DeviceLoop {
                     .min(Duration::from_millis(10));
                 match device.read_timeout(&mut data, wait.as_millis().max(1) as i32) {
                     Ok(0) => {}
-                    Ok(len) => return Ok(Some(DriverEvent::Report { data, len })),
+                    Ok(len) => return Some(DriverEvent::Report { data, len }),
                     Err(error) => {
                         self.disconnect();
-                        return Ok(Some(DriverEvent::Disconnected(error.to_string())));
+                        return Some(DriverEvent::Disconnected(error.to_string()));
                     }
                 }
             } else {
@@ -97,7 +90,7 @@ impl DeviceLoop {
                 }
                 let wait = remaining.map_or(until_retry, |remaining| remaining.min(until_retry));
                 if let Ok(command) = self.commands.recv_timeout(wait) {
-                    return Ok(Some(command));
+                    return Some(command);
                 }
             }
         }

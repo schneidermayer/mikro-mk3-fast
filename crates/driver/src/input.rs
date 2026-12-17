@@ -41,7 +41,7 @@ pub(crate) fn parse_report(bytes: &[u8]) -> Option<InputReport> {
                 if index >= 16 {
                     continue;
                 }
-                let Some(event) = num::FromPrimitive::from_u8(triplet[1] & 0xf0) else {
+                let Some(event) = num_traits::FromPrimitive::from_u8(triplet[1] & 0xf0) else {
                     continue;
                 };
                 let value = (u16::from(triplet[1] & 0x0f) << 8) | u16::from(triplet[2]);

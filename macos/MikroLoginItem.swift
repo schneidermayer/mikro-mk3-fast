@@ -8,11 +8,7 @@ import ServiceManagement
     func unregister() throws
 }
 
-@MainActor private struct SystemLoginItemService: MikroLoginItemService {
-    var status: SMAppService.Status { SMAppService.mainApp.status }
-    func register() throws { try SMAppService.mainApp.register() }
-    func unregister() throws { try SMAppService.mainApp.unregister() }
-}
+extension SMAppService: MikroLoginItemService {}
 
 @Observable @MainActor final class MikroLoginItem {
     private(set) var status: SMAppService.Status = .notRegistered
@@ -22,12 +18,11 @@ import ServiceManagement
 
     init(preview: Bool, service: (any MikroLoginItemService)? = nil) {
         self.preview = preview
-        self.service = service ?? SystemLoginItemService()
+        self.service = service ?? SMAppService.mainApp
         refresh()
     }
 
-    // A registered item awaiting approval stays switchable off; the UI explains
-    // that macOS has not yet allowed it to launch.
+    // Items awaiting approval can still be switched off.
     var launchAtLogin: Bool { status == .enabled || status == .requiresApproval }
     var requiresApproval: Bool { status == .requiresApproval }
 
@@ -42,12 +37,9 @@ import ServiceManagement
             return
         }
         refresh()
+        guard enabled != launchAtLogin else { return }
         do {
-            if enabled && !launchAtLogin {
-                try service.register()
-            } else if !enabled && launchAtLogin {
-                try service.unregister()
-            }
+            if enabled { try service.register() } else { try service.unregister() }
         } catch {
             errorMessage = "Could not change Launch at login. \(error.localizedDescription)"
         }

@@ -9,13 +9,9 @@ authors = ["Viktor Rudnev <me@vrudnev.xyz>", "Hannes Schneidermayer"]
 
 [workspace.dependencies]
 maschine_library = { path = "crates/maschine_library" }
-hidapi = { version = "2.6.3" }
-num = { version = "0.4.3" }
-num-derive = { version = "0.4.2" }
-num-traits = { version = "0.2.19" }
+hidapi = "2.6.3"
+num-derive = "0.4.2"
+num-traits = "0.2.19"
 clap = { version = "4.5.47", features = ["derive"] }
-config = { version = "0.15.16" }
+config = "0.15.16"
 serde = { version = "1.0.225", features = ["derive"] }
-
-[workspace.metadata.cargo-shear]
-ignored = ["num-traits"]

@@ -10,7 +10,11 @@ enum Studio {
     static let text = Color(hex: 0xEEEFE7)
     static let muted = Color(hex: 0x87918F)
     static let accent = Color(hex: 0xAAE9C8)
-    static let palette: [Color] = [Color(hex: 0x555D60), Color(hex: 0xF07777), Color(hex: 0xF69B68), Color(hex: 0xF3B77D), Color(hex: 0xEACD7B), Color(hex: 0xE6DF70), Color(hex: 0xBCDC7D), Color(hex: 0x79CA89), Color(hex: 0x9BE0BF), Color(hex: 0x76CED1), Color(hex: 0x68B7C9), Color(hex: 0x81A4E8), Color(hex: 0xA49ADD), Color(hex: 0xB397E8), Color(hex: 0xC697D3), Color(hex: 0xDA8CB5), Color(hex: 0xE996CB), Color(hex: 0xF1F0E7)]
+    static let palette: [Color] = [
+        0x555D60, 0xF07777, 0xF69B68, 0xF3B77D, 0xEACD7B, 0xE6DF70,
+        0xBCDC7D, 0x79CA89, 0x9BE0BF, 0x76CED1, 0x68B7C9, 0x81A4E8,
+        0xA49ADD, 0xB397E8, 0xC697D3, 0xDA8CB5, 0xE996CB, 0xF1F0E7
+    ].map(Color.init(hex:))
     static let colorNames = ["Off", "Red", "Orange", "Light orange", "Warm yellow", "Yellow", "Lime", "Green", "Mint", "Cyan", "Turquoise", "Blue", "Plum", "Violet", "Purple", "Magenta", "Fuchsia", "White"]
 }
 
@@ -78,6 +82,7 @@ extension Color {
     private var model: MikroModel { delegate.model }
 
     var body: some Scene {
+        @Bindable var behavior = model.appBehavior
         // Settings supplies app commands without an automatically presented scene.
         Settings { EmptyView() }
         .commands {
@@ -87,23 +92,14 @@ extension Color {
                 Button("Export Preset…") { model.exportPreset() }.keyboardShortcut("s", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .appSettings) {
-                Button("App behavior…") {
-                    model.workspace = .setup
-                    model.appBehavior.showWindow()
-                }.keyboardShortcut(",")
+                Button("App behavior…") { model.showSetup() }.keyboardShortcut(",")
                 Button("Run in background") { model.appBehavior.hideWindow() }
             }
             CommandGroup(replacing: .help) {
-                Button("Mikro MK3 Lite Help") {
-                    model.workspace = .setup
-                    model.appBehavior.showWindow()
-                }
+                Button("Mikro MK3 Lite Help") { model.showSetup() }
             }
         }
-        MenuBarExtra(isInserted: Binding(
-            get: { model.appBehavior.showInMenuBar },
-            set: { model.appBehavior.showInMenuBar = $0 }
-        )) {
+        MenuBarExtra(isInserted: $behavior.showInMenuBar) {
             MikroMenuBarContent(model: model)
         } label: {
             Image(systemName: "square.grid.3x3.fill").accessibilityLabel("Mikro MK3 Lite")
@@ -123,13 +119,14 @@ struct MikroWindow: View {
             VStack(spacing: 0) {
                 ZStack {
                     ForEach(Workspace.allCases, id: \.self) { workspace in
-                        if preparedPages.contains(workspace) || model.workspace == workspace {
+                        let active = model.workspace == workspace
+                        if active || preparedPages.contains(workspace) {
                             page(workspace)
-                                .opacity(model.workspace == workspace ? 1 : 0)
-                                .allowsHitTesting(model.workspace == workspace)
-                                .disabled(model.workspace != workspace)
-                                .accessibilityHidden(model.workspace != workspace)
-                                .zIndex(model.workspace == workspace ? 1 : 0)
+                                .opacity(active ? 1 : 0)
+                                .allowsHitTesting(active)
+                                .disabled(!active)
+                                .accessibilityHidden(!active)
+                                .zIndex(active ? 1 : 0)
                         }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -165,23 +162,20 @@ struct MikroMenuBarContent: View {
     @Bindable var model: MikroModel
 
     var body: some View {
+        @Bindable var behavior = model.appBehavior
         Text("Maschine Mikro MK3 · \(model.stateTitle)")
         Divider()
         Button("Show Mikro MK3 Lite") { model.appBehavior.showWindow() }
-        Button(model.hasProcess ? "Stop driver" : "Start driver") {
-            if model.hasProcess { model.stop() } else { model.start() }
-        }.disabled(model.preview)
+        Button(model.hasProcess ? "Stop driver" : "Start driver", action: model.toggleDriver)
+            .disabled(model.preview)
         Button("All notes off (Panic)") { model.panic() }.disabled(!model.hasProcess)
         Divider()
         Menu("App behavior") {
-            Toggle("Run in background", isOn: $model.appBehavior.runInBackground)
-            Toggle("Show in menu bar", isOn: $model.appBehavior.showInMenuBar)
-            Toggle("Show in Dock", isOn: $model.appBehavior.showInDock)
+            Toggle("Run in background", isOn: $behavior.runInBackground)
+            Toggle("Show in menu bar", isOn: $behavior.showInMenuBar)
+            Toggle("Show in Dock", isOn: $behavior.showInDock)
         }
-        Button("Setup…") {
-            model.workspace = .setup
-            model.appBehavior.showWindow()
-        }
+        Button("Setup…") { model.showSetup() }
         Divider()
         Button("Quit Mikro MK3 Lite") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }

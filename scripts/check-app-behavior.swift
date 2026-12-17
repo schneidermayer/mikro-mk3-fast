@@ -1,5 +1,3 @@
-// swiftc -parse-as-library macos/MikroAppBehavior.swift scripts/check-app-behavior.swift -o /tmp/check-mikro-behavior
-// /tmp/check-mikro-behavior
 import Foundation
 
 @main struct AppBehaviorChecks {
